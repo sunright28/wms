@@ -171,7 +171,7 @@
         const $ = (id) => document.getElementById(id);
         const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
         const fmt = (n, d = 2) => Number(n || 0).toFixed(d);
-        let profile = null, boxList = [], selectedFile = null, lastPlan = null, lastLotRows = null, lastItemCount = 0, lastConverted = null;
+        let profile = null, boxList = [], selectedFile = null, selectedSha256 = null, lastPlan = null, lastLotRows = null, lastItemCount = 0, lastConverted = null;
 
         function findCol(headers, keys) {
             const norm = headers.map((h) => String(h ?? "").replace(/\s/g, "").toLowerCase());
@@ -373,7 +373,7 @@
             setPrecheck("checking", `查詢資料庫中：訂單 ${esc(orderNo)} 是否已排過...`);
             try {
                 const { data: order, error } = await supabase.from("orders")
-                    .select("id,order_no,total_pallets,total_pieces,created_at,pallets_picked")
+                    .select("id,order_no,total_pallets,total_pieces,created_at,pallets_picked,source_file_path,source_file_name,source_file_sha256,source_file_size")
                     .eq("order_no", orderNo).maybeSingle();
                 if (seq !== precheckSeq) return;
                 if (error) throw error;
@@ -407,7 +407,10 @@
                     || (pallets || []).some((x) => (x.status || "待撿貨") !== "待撿貨");
                 const created = order.created_at
                     ? new Date(order.created_at).toLocaleString("zh-TW", { hour12: false }) : "—";
-                const detail = `訂單 ${esc(order.order_no)}：${order.total_pallets ?? palletIds.length} 板、品項 ${itemCount} 列、建立時間 ${esc(created)}、撿貨狀態 ${esc(statusText)}`;
+                const srcInfo = order.source_file_path
+                    ? `、原始檔 ${esc(order.source_file_name || "")} 指紋 ${esc((order.source_file_sha256 || "").slice(0, 16))}... <button type="button" class="underline font-black" data-src-path="${esc(order.source_file_path)}" data-src-name="${esc(order.source_file_name || "")}">下載原始檔</button>`
+                    : "、無原始檔紀錄";
+                const detail = `訂單 ${esc(order.order_no)}：${order.total_pallets ?? palletIds.length} 板、品項 ${itemCount} 列、建立時間 ${esc(created)}、撿貨狀態 ${esc(statusText)}${srcInfo}`;
                 if (started) {
                     setPrecheck("danger", `✕ 已排過且已開始撿貨：${detail}。預覽可跑，但不可覆蓋寫入。`);
                 } else {
@@ -473,7 +476,15 @@
             const pick = (file) => {
                 if (!file) return;
                 selectedFile = file;
-                $("selected").textContent = file.name;
+                selectedSha256 = null;
+                $("selected").textContent = `${file.name}（${(file.size / 1024).toFixed(1)} KB）指紋計算中...`;
+                sha256Hex(file).then((hex) => {
+                    if (selectedFile !== file) return;
+                    selectedSha256 = hex;
+                    $("selected").textContent = `${file.name}（${(file.size / 1024).toFixed(1)} KB）SHA-256：${hex.slice(0, 16)}...`;
+                }).catch(() => {
+                    if (selectedFile === file) $("selected").textContent = file.name;
+                });
                 const { vendor, shipDate } = parseFileName(file.name.replace(/\.[^.]+$/, ""));
                 if (vendor) $("vendor").value = vendor;
                 if (shipDate) $("ship-date").value = shipDate;
@@ -625,6 +636,37 @@
             window.print();
         }
 
+        function asciiSafe(name) {
+            const out = String(name || "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
+            return out || "order";
+        }
+        async function sha256Hex(file) {
+            const buf = await file.arrayBuffer();
+            const digest = await crypto.subtle.digest("SHA-256", buf);
+            return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+        }
+        async function uploadSourceFile(vendor, mmdd, year) {
+            if (!selectedFile) throw new Error("尚未選擇訂單檔案");
+            if (!selectedSha256) selectedSha256 = await sha256Hex(selectedFile);
+            const ext = (selectedFile.name.match(/\.[^.]+$/) || [".xls"])[0].toLowerCase();
+            const path = `${year}/${asciiSafe(`${vendor}_${mmdd}`)}/${selectedSha256.slice(0, 16)}-${asciiSafe(selectedFile.name.replace(/\.[^.]+$/, ""))}${ext}`;
+            const contentType = ext === ".xlsx"
+                ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                : "application/vnd.ms-excel";
+            const { error } = await supabase.storage.from("order-sources")
+                .upload(path, selectedFile, { contentType, upsert: false });
+            if (error && !/already exists|duplicate/i.test(error.message || "")) {
+                throw new Error("原始檔上傳失敗，未寫入：" + error.message);
+            }
+            return { path, name: selectedFile.name, sha256: selectedSha256, size: selectedFile.size };
+        }
+        async function downloadSourceFile(path, name) {
+            const { data, error } = await supabase.storage.from("order-sources")
+                .createSignedUrl(path, 60, { download: name || true });
+            if (error) { showBanner("原始檔下載失敗：" + error.message, "error"); return; }
+            window.open(data.signedUrl, "_blank");
+        }
+
         async function writePlan() {
             if (!lastPlan) return;
             const vendor = $("vendor").value.trim();
@@ -644,13 +686,19 @@
                 ? `\n注意：查無產品主檔 ${lastPlan.notFound.length} 項未分板，不會寫入。` : "";
             const ok = await showConfirm({
                 title: "寫入資料庫",
-                message: `廠商：${vendor}\n出貨日期：${shipDateIso}（${mmdd}）\n訂單編號：${payload.order_no}\n棧板：${payload.total_pallets} 板，品項 ${lastItemCount} 項（寫入 ${itemRows} 列）${notFoundNote}\n\n寫入後棧板狀態為待撿貨。`,
+                message: `廠商：${vendor}\n出貨日期：${shipDateIso}（${mmdd}）\n訂單編號：${payload.order_no}\n棧板：${payload.total_pallets} 板，品項 ${lastItemCount} 項（寫入 ${itemRows} 列）${notFoundNote}\n原始檔：${selectedFile?.name || ""}（SHA-256 ${(selectedSha256 || "寫入時計算").slice(0, 16)}...）會一併存入雲端。\n\n寫入後棧板狀態為待撿貨。`,
                 confirmText: "確認寫入", cancelText: "取消", danger: false,
             });
             if (!ok) return;
             $("btn-write").disabled = true;
-            $("status").textContent = "寫入中...";
+            $("status").textContent = "上傳原始檔中...";
             try {
+                const src = await uploadSourceFile(vendor, mmdd, year);
+                payload.source_file_path = src.path;
+                payload.source_file_name = src.name;
+                payload.source_file_sha256 = src.sha256;
+                payload.source_file_size = src.size;
+                $("status").textContent = "寫入中...";
                 let { data, error } = await supabase.rpc("write_pallet_plan", { p_payload: payload, p_overwrite: false });
                 if (error) throw error;
                 if (data?.status === "exists") {
@@ -670,7 +718,7 @@
                 $("status").textContent = "";
                 const resultEl = $("write-result");
                 resultEl.classList.remove("hidden");
-                resultEl.innerHTML = `<span class="text-emerald-300 font-bold">${data.status === "overwritten" ? "已覆蓋寫入" : "寫入完成"}：${esc(data.order_no)}，${data.pallets} 板、${data.items} 列品項，狀態待撿貨。</span>
+                resultEl.innerHTML = `<span class="text-emerald-300 font-bold">${data.status === "overwritten" ? "已覆蓋寫入" : "寫入完成"}：${esc(data.order_no)}，${data.pallets} 板、${data.items} 列品項，狀態待撿貨，原始檔已存雲端（指紋 ${esc((payload.source_file_sha256 || "").slice(0, 16))}...）。</span>
                     <a class="text-amber-300 underline ml-2" href="order_dashboard.html">前往訂單看板</a>
                     <a class="text-amber-300 underline ml-2" href="pda_picking.html">前往撿貨頁</a>`;
                 showBanner(`寫入完成：${data.order_no}（${data.pallets} 板）`, "success");
@@ -690,6 +738,10 @@
             $("ship-date").addEventListener("input", schedulePrecheck);
             $("btn-plan").addEventListener("click", runPlan);
             $("btn-write").addEventListener("click", writePlan);
+            $("precheck").addEventListener("click", (e) => {
+                const btn = e.target.closest("[data-src-path]");
+                if (btn) downloadSourceFile(btn.dataset.srcPath, btn.dataset.srcName);
+            });
             document.querySelectorAll("[data-print]").forEach((btn) => {
                 btn.addEventListener("click", () => printReport(btn.dataset.print));
             });

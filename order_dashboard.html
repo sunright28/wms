@@ -115,7 +115,7 @@
     </div>
 
     <script type="module">
-        import { wmsFetch, wmsApi, callRpc, requireAuth, requireRole, formatLocalDate, addDaysLocal, formatDisplayDate, formatTaipeiTime, showBanner, showConfirm } from "./auth-guard.js";
+        import { supabase, wmsFetch, wmsApi, callRpc, requireAuth, requireRole, formatLocalDate, addDaysLocal, formatDisplayDate, formatTaipeiTime, showBanner, showConfirm } from "./auth-guard.js";
 
         const currentOperator = CURRENT_USER_NAME;
         const currentRole = CURRENT_USER_ROLE;
@@ -162,6 +162,17 @@
                     return;
                 }
 
+                // 原始訂單檔資訊（指紋/雲端路徑），admin/supervisor 可下載
+                const sourceMap = {};
+                try {
+                    const orderNos = [...new Set(rawPallets.map(p => p.order_no).filter(Boolean))];
+                    if (orderNos.length) {
+                        const { data: srcRows } = await supabase.from("orders")
+                            .select("order_no,source_file_path,source_file_name,source_file_sha256,source_file_size")
+                            .in("order_no", orderNos);
+                        (srcRows || []).forEach(r => { if (r.source_file_path) sourceMap[r.order_no] = r; });
+                    }
+                } catch (e) { /* 無原始檔資訊不影響看板 */ }
                 const orderGroup = {};
                 rawPallets.forEach(pallet => {
                     const orderNo = pallet.order_no || `ORD-${pallet.ship_vendor}-${pallet.ship_date}`;
@@ -227,6 +238,7 @@
                             </div>
 
                             <div class="flex items-center gap-3" onclick="event.stopPropagation();">
+                                ${sourceMap[order.order_no] ? `<button onclick="downloadSourceFile('${sourceMap[order.order_no].source_file_path}', '${(sourceMap[order.order_no].source_file_name || '').replace(/'/g, '')}')" title="SHA-256: ${sourceMap[order.order_no].source_file_sha256 || ''}" class="bg-sky-500/10 hover:bg-sky-500 text-sky-400 hover:text-white border border-sky-500/30 text-xs px-3 py-2 rounded-xl font-bold transition-all flex items-center gap-1 cursor-pointer"><i class="fa-solid fa-file-arrow-down"></i> 原始檔 ${(sourceMap[order.order_no].source_file_sha256 || '').slice(0, 8)}</button>` : ''}
                                 <button onclick="deleteEntireOrderGroup('${order.ship_vendor}', '${order.ship_date}', ${JSON.stringify(order.pallets.map(p=>p.id)).replace(/"/g, '&quot;')})" class="bg-red-500/10 hover:bg-red-500 text-red-400 hover:text-white border border-red-500/30 text-xs px-3 py-2 rounded-xl font-bold transition-all flex items-center gap-1 cursor-pointer">
                                     <i class="fa-solid fa-trash-can"></i> 刪除訂單
                                 </button>
@@ -354,6 +366,13 @@
         }
 
   // ❌ 刪除整筆訂單（P2 原子 RPC，2026-12-10）
+        window.downloadSourceFile = async function(path, name) {
+            const { data, error } = await supabase.storage.from("order-sources")
+                .createSignedUrl(path, 60, { download: name || true });
+            if (error) { showBanner("原始檔下載失敗：" + error.message, "error"); return; }
+            window.open(data.signedUrl, "_blank");
+        };
+
         // 一次 RPC 呼叫，在資料庫交易內刪 orders，棧板與品項靠外鍵
         // ON DELETE CASCADE 連帶刪除；失敗整筆回滾，不留半完成狀態。
         // 伺服器端再檢查一次必須是 admin，前端檢查只是先擋下誤按。
