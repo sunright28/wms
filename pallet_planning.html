@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WMS 棧板排板（預覽）</title>
+    <title>WMS 棧板排板</title>
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.12"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -37,7 +37,7 @@
                     <i class="fa-solid fa-pallet text-2xl"></i>
                 </div>
                 <div>
-                    <h1 class="text-base font-black tracking-wider">棧板排板（線上版第一期）</h1>
+                    <h1 class="text-base font-black tracking-wider">棧板排板（線上版）</h1>
                     <p class="text-xs text-slate-400">登入者：<span id="user-display" class="text-amber-400 font-mono font-bold">驗證中...</span></p>
                 </div>
             </div>
@@ -47,7 +47,7 @@
         </div>
 
         <div class="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-4 text-sm text-amber-200">
-            <b>預覽模式：</b>本頁只做訂單解析與排板預覽，<b>不會寫入訂單資料庫</b>，不會產生撿貨單。正式寫入為第二期。
+            <b>正式寫入：</b>先上傳訂單排板預覽，確認無誤後按「寫入資料庫」，訂單、棧板與品項會一次寫入並產生待撿貨棧板。同廠商同日期已有訂單時會警告，可取消或覆蓋（已開始撿貨的訂單不可覆蓋）。
         </div>
 
         <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700/60 shadow-xl space-y-4">
@@ -77,7 +77,9 @@
                 </label>
             </div>
             <button id="btn-plan" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-900 text-lg font-black py-3.5 rounded-xl cursor-pointer disabled:opacity-40" disabled>開始排板預覽</button>
+            <button id="btn-write" class="hidden w-full bg-emerald-500 hover:bg-emerald-400 text-slate-900 text-lg font-black py-3.5 rounded-xl cursor-pointer disabled:opacity-40" disabled>寫入資料庫</button>
             <p id="status" class="text-sm text-slate-300 font-mono"></p>
+            <p id="write-result" class="hidden text-sm"></p>
         </div>
 
         <div id="warnings" class="hidden bg-rose-500/10 border border-rose-500/40 rounded-2xl p-4 text-sm text-rose-200 space-y-1"></div>
@@ -98,17 +100,17 @@
                 <span class="text-xs text-slate-400">admin 可維護；停用請點清單中的停用。</span>
             </div>
         </div>
-        <p class="text-center text-[11px] text-slate-600 font-mono">Pallet Planning Preview | © 2026 WMS Control.</p>
+        <p class="text-center text-[11px] text-slate-600 font-mono">Pallet Planning | © 2026 WMS Control.</p>
     </div>
 
     <script type="module">
-        import { supabase, requireRole, showBanner } from "./auth-guard.js";
-        import { convertItem, allocateLots, planPallets, parseFileName } from "./pallet-planning.js";
+        import { supabase, requireRole, showBanner, showConfirm } from "./auth-guard.js";
+        import { convertItem, allocateLots, planPallets, parseFileName, buildWritePayload } from "./pallet-planning.js";
 
         const $ = (id) => document.getElementById(id);
         const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
         const fmt = (n, d = 2) => Number(n || 0).toFixed(d);
-        let profile = null, boxList = [], selectedFile = null;
+        let profile = null, boxList = [], selectedFile = null, lastPlan = null, lastLotRows = null, lastItemCount = 0;
 
         function findCol(headers, keys) {
             const norm = headers.map((h) => String(h ?? "").replace(/\s/g, "").toLowerCase());
@@ -289,7 +291,11 @@
                     vendor: $("vendor").value.trim(), shipDate: $("ship-date").value.trim(),
                     itemCount: orders.length, hasBarcode,
                 });
-                $("status").textContent = `排板完成（預覽，未寫入資料庫）：${plan.pallets.length} 板`;
+                lastPlan = plan; lastLotRows = lotRows; lastItemCount = orders.length;
+                $("btn-write").classList.remove("hidden");
+                $("btn-write").disabled = false;
+                $("write-result").classList.add("hidden");
+                $("status").textContent = `排板完成：${plan.pallets.length} 板，確認後可寫入資料庫`;
             } catch (e) {
                 $("status").textContent = "";
                 showBanner("排板失敗：" + (e.message || e), "error");
@@ -312,6 +318,10 @@
                 if (vendor) $("vendor").value = vendor;
                 if (shipDate) $("ship-date").value = shipDate;
                 $("btn-plan").disabled = false;
+                lastPlan = null; lastLotRows = null;
+                $("btn-write").classList.add("hidden");
+                $("btn-write").disabled = true;
+                $("write-result").classList.add("hidden");
             };
             input.addEventListener("change", () => pick(input.files?.[0]));
             drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("bg-amber-500/20"); });
@@ -320,7 +330,69 @@
                 e.preventDefault(); drop.classList.remove("bg-amber-500/20");
                 pick(e.dataTransfer.files?.[0]);
             });
+
+        async function writePlan() {
+            if (!lastPlan) return;
+            const vendor = $("vendor").value.trim();
+            const mmdd = $("ship-date").value.trim();
+            if (!vendor) { showBanner("請填出貨廠商", "error"); return; }
+            if (!/^\d{4}$/.test(mmdd)) { showBanner("出貨日期請填 MMDD 四碼", "error"); return; }
+            const month = Number(mmdd.slice(0, 2)), day = Number(mmdd.slice(2));
+            const year = new Date().getFullYear();
+            const shipDate = new Date(year, month - 1, day);
+            if (shipDate.getMonth() !== month - 1 || shipDate.getDate() !== day) {
+                showBanner("出貨日期不正確，請檢查 MMDD", "error"); return;
+            }
+            const shipDateIso = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+            const payload = buildWritePayload({ vendor, mmdd, shipDateIso, plan: lastPlan, lotRows: lastLotRows });
+            const itemRows = payload.pallets.reduce((sum, p) => sum + p.items.length, 0);
+            const notFoundNote = lastPlan.notFound.length
+                ? `\n注意：查無產品主檔 ${lastPlan.notFound.length} 項未分板，不會寫入。` : "";
+            const ok = await showConfirm({
+                title: "寫入資料庫",
+                message: `廠商：${vendor}\n出貨日期：${shipDateIso}（${mmdd}）\n訂單編號：${payload.order_no}\n棧板：${payload.total_pallets} 板，品項 ${lastItemCount} 項（寫入 ${itemRows} 列）${notFoundNote}\n\n寫入後棧板狀態為待撿貨。`,
+                confirmText: "確認寫入", cancelText: "取消", danger: false,
+            });
+            if (!ok) return;
+            $("btn-write").disabled = true;
+            $("status").textContent = "寫入中...";
+            try {
+                let { data, error } = await supabase.rpc("write_pallet_plan", { p_payload: payload, p_overwrite: false });
+                if (error) throw error;
+                if (data?.status === "exists") {
+                    const overwrite = await showConfirm({
+                        title: "訂單已存在",
+                        message: `同廠商同日期已有訂單 ${data.order_no}（${data.total_pallets} 板）。\n覆蓋會刪除舊棧板與品項後重新寫入；已開始撿貨的訂單不可覆蓋。`,
+                        confirmText: "覆蓋舊訂單", cancelText: "取消", danger: true,
+                    });
+                    if (!overwrite) {
+                        $("status").textContent = "已取消寫入，舊訂單保留。";
+                        $("btn-write").disabled = false;
+                        return;
+                    }
+                    ({ data, error } = await supabase.rpc("write_pallet_plan", { p_payload: payload, p_overwrite: true }));
+                    if (error) throw error;
+                }
+                $("status").textContent = "";
+                const resultEl = $("write-result");
+                resultEl.classList.remove("hidden");
+                resultEl.innerHTML = `<span class="text-emerald-300 font-bold">${data.status === "overwritten" ? "已覆蓋寫入" : "寫入完成"}：${esc(data.order_no)}，${data.pallets} 板、${data.items} 列品項，狀態待撿貨。</span>
+                    <a class="text-amber-300 underline ml-2" href="order_dashboard.html">前往訂單看板</a>
+                    <a class="text-amber-300 underline ml-2" href="pda_picking.html">前往撿貨頁</a>`;
+                showBanner(`寫入完成：${data.order_no}（${data.pallets} 板）`, "success");
+            } catch (e) {
+                const raw = String(e.message || e);
+                let msg = raw;
+                if (/not_manager/.test(raw)) msg = "權限不足：只有 admin/supervisor 可寫入";
+                else if (/already_picking/.test(raw)) msg = "此訂單已開始撿貨，不可覆蓋";
+                showBanner("寫入失敗：" + msg, "error");
+                $("status").textContent = "";
+                $("btn-write").disabled = false;
+            }
+        }
+
             $("btn-plan").addEventListener("click", runPlan);
+            $("btn-write").addEventListener("click", writePlan);
             $("box-add").addEventListener("click", async () => {
                 const keyword = $("box-keyword").value.trim();
                 const packs = Number($("box-packs").value) || 0;

@@ -119,9 +119,10 @@ export function convertItem(order, product, boxList) {
   }
 
   return {
-    ...base, status: "OK", shipUnit, shipQty, eqCarton,
+    ...base, status: "OK", shipUnit, shipQty, shipQtyFull: shipQty, eqCarton,
     totalCubic: eqCarton * cubicPerCarton, totalWeight: eqCarton * weightPerCarton,
-    unitWeight, unitCubic, packsPerCarton, stdPerPallet, pickText, pieces, totalPacks,
+    unitWeight, unitCubic, packsPerCarton, packsPerBox, weightPerCarton,
+    stdPerPallet, pickText, pieces, totalPacks,
   };
 }
 
@@ -307,4 +308,152 @@ export function planPallets(converted, params = {}) {
   }
   merged.sort((a, b) => a.no - b.no);
   return { pallets: merged, notFound, totalLooseCubic: totalLoose, looseNeeded, cap };
+}
+
+// ── 第二期正式寫入 payload 組裝 ──────────────────────────────
+// 欄位對應比照 Excel Upload_Buffer → mod_load 三表上傳：
+// 一效期拆列一列品項、撿貨/訂單數量文字依該列包數換算、
+// 棧板總重/材積取 1 位小數、裝載率百分比 1 位小數。
+function round1(v) { return Math.round(Number(v || 0) * 10) / 10; }
+
+export function cartonBarcode(barcode, packsPerCarton) {
+  const code = String(barcode || "").trim();
+  if (code.length < 12) return "商品條碼格式不符";
+  const n = Math.round(Number(packsPerCarton) || 0);
+  let prefix = "0";
+  if ([3, 6, 8].includes(n)) prefix = "6";
+  else if (n >= 10 && n <= 19) prefix = "1";
+  else if (n >= 20 && n <= 29) prefix = "2";
+  else if (n >= 30 && n <= 39) prefix = "3";
+  else if (n >= 40 && n <= 49) prefix = "4";
+  else if (n >= 50 && n <= 59) prefix = "5";
+  else if (n >= 60) prefix = "7";
+  const temp13 = prefix + code.slice(0, 12);
+  let sum = 0;
+  for (let i = 0; i < temp13.length; i++) {
+    const digit = Number(temp13[i]) || 0;
+    const fromRight = temp13.length - i; // 最右碼為第 1 位，乘 3
+    sum += digit * (fromRight % 2 === 1 ? 3 : 1);
+  }
+  const check = (10 - (sum % 10)) % 10;
+  return temp13 + String(check);
+}
+
+// 依該效期列包數 takePacks 換算撿貨文字與件數（Excel finalG/pieceValue）
+function segmentPick(row, takePacks) {
+  const pPerB = Number(row.packsPerCarton) || 0;
+  if (row.shipUnit === "袋") {
+    const bags = pPerB > 0 ? takePacks / pPerB : takePacks;
+    return { text: `${Math.round(bags)}袋`, pieces: Math.max(1, Math.ceil(bags)) };
+  }
+  if (/^A/i.test(row.code)) {
+    const bags = pPerB > 0 ? takePacks / pPerB : 0;
+    return { text: `${Math.round(bags)}袋`, pieces: Math.ceil(bags) };
+  }
+  const packsPerBox = Number(row.packsPerBox) || 0;
+  if (packsPerBox > 0 && pPerB > 0) {
+    const crates = Math.floor(takePacks / pPerB);
+    const rem = takePacks - crates * pPerB;
+    const boxes = Math.floor(rem / packsPerBox);
+    const packs = Math.floor(rem - boxes * packsPerBox + 0.5);
+    const parts = [];
+    if (crates > 0) parts.push(`${crates}箱`);
+    if (boxes > 0) parts.push(`${boxes}盒`);
+    if (packs > 0) parts.push(`${packs}包`);
+    return {
+      text: parts.length ? parts.join("+") : "0盒",
+      pieces: crates + boxes + (packs > 0 ? 1 : 0),
+    };
+  }
+  if (pPerB > 0) {
+    const crates = Math.floor(takePacks / pPerB);
+    const loose = Math.round(takePacks - crates * pPerB);
+    if (crates > 0 && loose > 0) return { text: `${crates}箱+${loose}${row.originUnit}`, pieces: crates + 1 };
+    if (crates > 0) return { text: `${crates}箱`, pieces: crates };
+    return { text: `${loose}${row.originUnit}`, pieces: 1 };
+  }
+  return { text: `${Math.round(takePacks)}${row.originUnit}`, pieces: Math.round(takePacks) };
+}
+
+function segmentOrderText(row, takePacks) {
+  const pPerB = Number(row.packsPerCarton) || 0;
+  if (row.originUnit === "箱" && pPerB > 0) return `${Math.round(takePacks / pPerB)}箱`;
+  const packsPerBox = Number(row.packsPerBox) || 0;
+  if (row.originUnit === "盒" && packsPerBox > 0) return `${Math.round(takePacks / packsPerBox)}盒`;
+  return `${Math.round(takePacks)}${row.originUnit}`;
+}
+
+function expiryIso(expiry) {
+  if (!expiry) return null;
+  const d = expiry instanceof Date ? expiry : new Date(expiry);
+  if (isNaN(d)) return null;
+  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, "0"), day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+// plan: planPallets 結果；lotRows: allocateLots 的 rows
+export function buildWritePayload({ vendor, mmdd, shipDateIso, plan, lotRows }) {
+  const lotQueues = new Map();
+  for (const r of lotRows || []) {
+    lotQueues.set(r.code + "|" + r.item, (r.lots || []).map((l) => ({ ...l, remaining: Number(l.qty) || 0 })));
+  }
+  const pallets = [];
+  let totalPieces = 0;
+  for (const p of plan.pallets) {
+    const items = [];
+    let serial = 1;
+    for (const r of p.items) {
+      const ratio = r.shipQtyFull > 0 ? r.shipQty / r.shipQtyFull : 1;
+      let segmentPacks = (Number(r.totalPacks) || 0) * ratio;
+      const queue = lotQueues.get(r.code + "|" + r.item) || [];
+      while (segmentPacks > 0.01) {
+        let expiry = null, warn = "", take;
+        while (queue.length && queue[0].remaining <= 0.01) queue.shift();
+        if (queue.length) {
+          const lot = queue[0];
+          take = Math.min(segmentPacks, lot.remaining);
+          lot.remaining -= take;
+          expiry = expiryIso(lot.expiry);
+          warn = lot.warn || "";
+        } else {
+          take = segmentPacks;
+        }
+        segmentPacks -= take;
+        const pick = segmentPick(r, take);
+        items.push({
+          line_no: String(serial++).padStart(3, "0"),
+          item_no: r.code,
+          item_name: r.name + (String(warn).includes("效期不足") ? " (效期不足)" : ""),
+          unit_weight: Number(r.weightPerCarton ?? r.unitWeight) || 0,
+          qty_target_text: pick.text,
+          qty_order_text: segmentOrderText(r, take),
+          exp_date: expiry,
+          ori_date: expiry,
+          qty_target_pcs: pick.pieces,
+          barcode: r.barcode || "",
+          b_code: cartonBarcode(r.barcode, r.packsPerCarton),
+        });
+      }
+    }
+    const palletPieces = items.reduce((s, i) => s + i.qty_target_pcs, 0);
+    totalPieces += palletPieces;
+    pallets.push({
+      pallet_no: `棧板 #${p.no}`,
+      total_weight: round1(p.weight),
+      total_cubic: round1(p.cubic),
+      space_ratio: Math.round((Number(p.ratio) || 0) * 1000) / 1000,
+      total_pieces: palletPieces,
+      items,
+    });
+  }
+  return {
+    order_no: `${vendor}_${mmdd}`,
+    ship_vendor: vendor,
+    ship_date: shipDateIso,
+    total_weight: round1(pallets.reduce((s, p) => s + p.total_weight, 0)),
+    total_cubic: round1(pallets.reduce((s, p) => s + p.total_cubic, 0)),
+    total_pieces: totalPieces,
+    total_pallets: pallets.length,
+    pallets,
+  };
 }
