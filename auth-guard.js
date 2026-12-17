@@ -11,7 +11,13 @@ if (!window.WMS_CONFIG || !window.WMS_CONFIG.url || !window.WMS_CONFIG.anonKey) 
   console.error("[auth-guard] 缺少 window.WMS_CONFIG，請確認 supabase-config.js 已載入。");
 }
 
-export const supabase = createClient(window.WMS_CONFIG.url, window.WMS_CONFIG.anonKey);
+export const supabase = createClient(window.WMS_CONFIG.url, window.WMS_CONFIG.anonKey, {
+  auth: {
+    storage: window.sessionStorage,
+    persistSession: true,
+    autoRefreshToken: true,
+  },
+});
 
 // 取得目前登入 session；未登入回傳 null。
 export async function getSession() {
@@ -48,6 +54,7 @@ export async function requireAuth() {
     window.location.href = "index.html";
     return null;
   }
+  startIdleTimer();
   return session;
 }
 
@@ -80,6 +87,25 @@ export async function signOut() {
   sessionStorage.removeItem("currentUser");
   sessionStorage.clear();
   localStorage.removeItem("currentUser");
+}
+
+// 閒置 60 分鐘自動登出：滑鼠、鍵盤、觸控、捲動都重置計時。
+// 只在 requireAuth 確認已登入後啟動，登入頁不啟動，避免迴圈導向。
+const IDLE_TIMEOUT_MS = 60 * 60 * 1000;
+let idleTimer = null;
+function resetIdleTimer() {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(async () => {
+    await signOut();
+    window.location.href = "index.html";
+  }, IDLE_TIMEOUT_MS);
+}
+function startIdleTimer() {
+  if (idleTimer) return;
+  ["mousemove", "keydown", "touchstart", "scroll"].forEach((eventName) => {
+    window.addEventListener(eventName, resetIdleTimer, { passive: true });
+  });
+  resetIdleTimer();
 }
 
 // 以登入者 session access token 呼叫 PostgREST。
