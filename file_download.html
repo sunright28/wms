@@ -83,7 +83,7 @@
                 </details>
                 <div id="admin-upload" class="hidden bg-slate-900/60 p-4 rounded-xl border border-amber-500/40 space-y-3">
                     <h3 class="text-sm font-bold text-amber-400">上傳新版排板系統（admin）</h3>
-                    <p class="text-[11px] text-slate-400">檔名需含版本日期，例如 日正棧板堆疊系統-20261218.xlsm 或 -20261218.2.xlsm；同版本不可覆蓋。</p>
+                    <p class="text-[11px] text-slate-400">原始檔名不需含版本，選 .xlsm 檔上傳即可，程式讀取檔案內程式版本（_SYS B14/B15）產生檔名（例如 日正棧板堆疊系統-20261217.4.xlsm）；同版本不可覆蓋。</p>
                     <input id="upload-file" type="file" accept=".xlsm" class="text-xs text-slate-300 w-full">
                     <button id="btn-upload" class="w-full bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-sm font-bold py-2 rounded-xl cursor-pointer">上傳</button>
                     <p id="upload-status" class="text-[11px] text-slate-400 font-mono"></p>
@@ -151,11 +151,22 @@
                     const status = document.getElementById("upload-status");
                     const file = input.files?.[0];
                     if (!file) { status.innerText = "請先選檔案"; return; }
-                    const m = file.name.match(/(\d{8})(\.\d+)?\.xlsm$/i);
-                    if (!m) { status.innerText = "檔名需以版本日期結尾，例如 -20261218.xlsm"; return; }
-                    const key = `pallet/pallet-${m[1]}${m[2] || ""}.xlsm`;
+                    if (!/\.xlsm$/i.test(file.name)) { status.innerText = "只接受 .xlsm 檔案"; return; }
+                    let verDate = "", verCount = 0;
+                    try {
+                        const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+                        const sys = wb.Sheets["_SYS"];
+                        verDate = String(sys?.["B14"]?.v ?? "").trim();
+                        verCount = parseInt(sys?.["B15"]?.v, 10);
+                    } catch (e) { /* 讀不到版本，下面擋下 */ }
+                    if (!/^\d{8}$/.test(verDate) || !(verCount >= 1)) {
+                        status.innerText = "讀不到程式內版本，請先在 Excel 跑 Step3 更新版本後存檔再上傳";
+                        return;
+                    }
+                    const key = `pallet/pallet-${verDate}.${verCount}.xlsm`;
                     const existing = await listFiles("pallet", "pallet-list");
-                    if (existing.some(f => `pallet/${f.name}` === key)) { status.innerText = "同版本已存在，不可覆蓋，請改版本號"; return; }
+                    if (existing.some(f => `pallet/${f.name}` === key)) { status.innerText = "同版本已存在，不可覆蓋，請在 Excel 更新版本後再上傳"; return; }
+                    if (!confirm(`將上傳為 ${friendly("pallet", key.split("/")[1])}，確定？`)) { status.innerText = "已取消上傳"; return; }
                     status.innerText = "上傳中...";
                     const { error } = await supabase.storage.from(BUCKET).upload(key, file, {
                         contentType: "application/vnd.ms-excel.sheet.macroEnabled.12", upsert: false });
