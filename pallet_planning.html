@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WMS 棧板排板（預覽）</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.12"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style type="text/tailwindcss">
+        @theme { --font-sans: 'Noto Sans TC', ui-sans-serif, system-ui, sans-serif; }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="supabase-config.js"></script>
+    <script type="module" src="auth-guard.js"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans antialiased min-h-screen p-4 md:p-8">
+    <script>
+        let CURRENT_USER_NAME = "";
+        (function() {
+            const cachedData = sessionStorage.getItem("currentUser");
+            if (!cachedData) {
+                try { sessionStorage.setItem("wms_flash", JSON.stringify({ message: "請先從主系統登入驗證。", kind: "error" })); } catch (e) {}
+                window.location.href = "index.html";
+                return;
+            }
+            try { CURRENT_USER_NAME = JSON.parse(cachedData).display_name || ""; }
+            catch (e) { sessionStorage.removeItem("currentUser"); window.location.href = "index.html"; }
+        })();
+    </script>
+    <div class="max-w-6xl mx-auto space-y-5 relative z-10">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-800/60 p-4 rounded-2xl border border-slate-700/50 gap-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-amber-500/20 text-amber-400 p-3 rounded-xl border border-amber-500/30">
+                    <i class="fa-solid fa-pallet text-2xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-base font-black tracking-wider">棧板排板（線上版第一期）</h1>
+                    <p class="text-xs text-slate-400">登入者：<span id="user-display" class="text-amber-400 font-mono font-bold">驗證中...</span></p>
+                </div>
+            </div>
+            <button onclick="window.location.replace('index.html')" class="text-xs bg-slate-700/50 hover:bg-slate-700 px-3 py-2 rounded-xl text-slate-300 cursor-pointer">
+                <i class="fa-solid fa-arrow-left mr-1"></i> 回主選單
+            </button>
+        </div>
+
+        <div class="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-4 text-sm text-amber-200">
+            <b>預覽模式：</b>本頁只做訂單解析與排板預覽，<b>不會寫入訂單資料庫</b>，不會產生撿貨單。正式寫入為第二期。
+        </div>
+
+        <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700/60 shadow-xl space-y-4">
+            <label id="drop" for="order-file" class="block w-full border-2 border-dashed border-amber-400/70 hover:border-amber-300 bg-amber-500/10 hover:bg-amber-500/20 rounded-2xl py-8 px-4 text-center cursor-pointer">
+                <i class="fa-solid fa-file-excel text-4xl text-amber-400 block mb-2"></i>
+                <span class="block text-xl font-black text-amber-300">點此選擇訂單檔案</span>
+                <span class="block text-sm text-slate-300 mt-1">或把訂單 .xls / .xlsx 拖放到這裡（工作表1 訂單、工作表2 效期）</span>
+                <span id="selected" class="block text-base font-bold text-emerald-300 mt-3 break-all">尚未選擇檔案</span>
+            </label>
+            <input id="order-file" type="file" accept=".xls,.xlsx" class="hidden">
+
+            <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
+                <label class="block">出貨廠商
+                    <input id="vendor" type="text" class="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
+                </label>
+                <label class="block">出貨日期（MMDD）
+                    <input id="ship-date" type="text" maxlength="4" class="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 font-mono">
+                </label>
+                <label class="block">每板容積（才）
+                    <input id="p-std" type="number" value="55" min="1" step="0.5" class="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
+                </label>
+                <label class="block">併板超載（%）
+                    <input id="p-loose" type="number" value="5" min="0" step="1" class="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
+                </label>
+                <label class="block">效期預警（天）
+                    <input id="p-warn" type="number" value="30" min="0" step="1" class="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
+                </label>
+            </div>
+            <button id="btn-plan" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-900 text-lg font-black py-3.5 rounded-xl cursor-pointer disabled:opacity-40" disabled>開始排板預覽</button>
+            <p id="status" class="text-sm text-slate-300 font-mono"></p>
+        </div>
+
+        <div id="warnings" class="hidden bg-rose-500/10 border border-rose-500/40 rounded-2xl p-4 text-sm text-rose-200 space-y-1"></div>
+        <div id="summary" class="hidden bg-slate-800 p-5 rounded-2xl border border-slate-700/60 text-sm"></div>
+        <div id="result" class="space-y-5"></div>
+
+        <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700/60 space-y-3">
+            <h2 class="text-sm font-bold text-slate-300">盒裝出貨產品設定（資料庫 pallet_box_products）</h2>
+            <div id="box-list" class="text-sm text-slate-300">載入中...</div>
+            <div id="box-admin" class="hidden flex flex-wrap gap-2 items-end">
+                <label class="text-sm">關鍵字
+                    <input id="box-keyword" type="text" class="mt-1 block bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
+                </label>
+                <label class="text-sm">每盒包數
+                    <input id="box-packs" type="number" min="1" class="mt-1 block w-28 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
+                </label>
+                <button id="box-add" class="bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-black px-4 py-2.5 rounded-xl cursor-pointer">新增/更新</button>
+                <span class="text-xs text-slate-400">admin 可維護；停用請點清單中的停用。</span>
+            </div>
+        </div>
+        <p class="text-center text-[11px] text-slate-600 font-mono">Pallet Planning Preview | © 2026 WMS Control.</p>
+    </div>
+
+    <script type="module">
+        import { supabase, requireRole, showBanner } from "./auth-guard.js";
+        import { convertItem, allocateLots, planPallets, parseFileName } from "./pallet-planning.js";
+
+        const $ = (id) => document.getElementById(id);
+        const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        const fmt = (n, d = 2) => Number(n || 0).toFixed(d);
+        let profile = null, boxList = [], selectedFile = null;
+
+        function findCol(headers, keys) {
+            const norm = headers.map((h) => String(h ?? "").replace(/\s/g, "").toLowerCase());
+            for (let i = 0; i < norm.length; i++) {
+                if (norm[i] && keys.some((k) => norm[i].includes(k.toLowerCase()))) return i;
+            }
+            return -1;
+        }
+        function sheetRows(ws) {
+            return XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: true });
+        }
+        function parseOrderWorkbook(wb) {
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            const rows = sheetRows(ws);
+            const h = rows[0] || [];
+            const cItem = findCol(h, ["項次"]), cPart = findCol(h, ["品號", "物料代碼", "產品編號", "商品代碼"]);
+            const cName = findCol(h, ["品名", "產品名稱", "規格描述"]);
+            const cUnit = findCol(h, ["單位", "出貨單位", "原始單位"]);
+            const cQty = findCol(h, ["數量", "訂單數量", "需求數"]);
+            const cBarcode = findCol(h, ["國際條碼", "條碼"]);
+            if (cPart < 0 || cQty < 0) throw new Error("訂單檔找不到必要標題（品號或數量）");
+            const orders = [];
+            for (let r = 1; r < rows.length; r++) {
+                const code = String(rows[r][cPart] ?? "").trim();
+                if (!code) continue;
+                orders.push({
+                    item: cItem >= 0 ? String(rows[r][cItem] ?? "") : String(orders.length + 1),
+                    code, name: cName >= 0 ? String(rows[r][cName] ?? "") : "",
+                    unit: cUnit >= 0 ? String(rows[r][cUnit] ?? "箱") : "箱",
+                    qty: Number(rows[r][cQty]) || 0,
+                    barcode: cBarcode >= 0 ? String(rows[r][cBarcode] ?? "") : "",
+                });
+            }
+            const lots = new Map();
+            const wsLot = wb.Sheets["工作表2"];
+            if (wsLot) {
+                const lrows = sheetRows(wsLot), lh = lrows[0] || [];
+                let lcPart = findCol(lh, ["品號", "物料", "商品編號", "產品編號"]);
+                let lcLot = findCol(lh, ["效期", "批號", "有效日期", "到期日"]);
+                let lcQty = findCol(lh, ["數量", "庫存", "可用", "現有庫存"]);
+                if (lcPart < 0) lcPart = 0;
+                if (lcLot < 0) lcLot = 1;
+                if (lcQty < 0) lcQty = 2;
+                for (let r = 1; r < lrows.length; r++) {
+                    const code = String(lrows[r][lcPart] ?? "").trim();
+                    const qty = Number(lrows[r][lcQty]) || 0;
+                    let exp = lrows[r][lcLot];
+                    if (typeof exp === "number" && exp > 0) {
+                        const d = XLSX.SSF.parse_date_code(exp);
+                        exp = d ? new Date(d.y, d.m - 1, d.d) : "";
+                    } else if (exp instanceof Date) { /* keep */ }
+                    else exp = String(exp ?? "");
+                    if (!code || qty <= 0 || !exp) continue;
+                    if (!lots.has(code)) lots.set(code, []);
+                    lots.get(code).push({ expiry: exp, qty });
+                }
+            }
+            return { orders, lots, hasBarcode: cBarcode >= 0 };
+        }
+
+        async function loadProducts(codes) {
+            const map = new Map();
+            for (let i = 0; i < codes.length; i += 200) {
+                const { data, error } = await supabase.from("products")
+                    .select("item_no,item_name,pack_qty,pallets_box_qty,cubic_per_box,gross_weight")
+                    .in("item_no", codes.slice(i, i + 200));
+                if (error) throw error;
+                for (const p of data || []) map.set(String(p.item_no).trim(), p);
+            }
+            return map;
+        }
+        async function loadBoxList() {
+            const { data, error } = await supabase.from("pallet_box_products")
+                .select("id,keyword,packs_per_box,is_active").order("id");
+            if (error) { $("box-list").textContent = "盒裝設定載入失敗：" + error.message; return; }
+            boxList = data || [];
+            $("box-list").innerHTML = boxList.length ? boxList.map((b) => `
+                <span class="inline-flex items-center gap-2 bg-slate-900/60 border border-slate-700 rounded-full px-3 py-1.5 mr-2 mb-2 ${b.is_active ? "" : "opacity-40"}">
+                    ${esc(b.keyword)}：${b.packs_per_box} 包/盒${b.is_active ? "" : "（停用）"}
+                    ${profile?.role === "admin" ? `<button data-toggle="${b.id}" data-active="${b.is_active}" class="text-amber-400 underline cursor-pointer">${b.is_active ? "停用" : "啟用"}</button>` : ""}
+                </span>`).join("") : "尚無設定";
+            document.querySelectorAll("[data-toggle]").forEach((btn) => {
+                btn.onclick = async () => {
+                    const { error } = await supabase.from("pallet_box_products")
+                        .update({ is_active: btn.dataset.active !== "true", updated_at: new Date().toISOString() })
+                        .eq("id", btn.dataset.toggle);
+                    if (error) showBanner("更新失敗：" + error.message, "error");
+                    await loadBoxList();
+                };
+            });
+        }
+
+        function render(plan, lotRows, warnings, meta) {
+            const warnEl = $("warnings");
+            if (warnings.length) {
+                warnEl.classList.remove("hidden");
+                warnEl.innerHTML = "<b>警告</b>" + warnings.map((w) => `<div>• ${esc(w)}</div>`).join("");
+            } else warnEl.classList.add("hidden");
+
+            const totalCubic = plan.pallets.reduce((s, p) => s + p.cubic, 0);
+            const totalWeight = plan.pallets.reduce((s, p) => s + p.weight, 0);
+            $("summary").classList.remove("hidden");
+            $("summary").innerHTML = `
+                <div class="flex flex-wrap gap-x-6 gap-y-2">
+                    <span>廠商：<b>${esc(meta.vendor || "（未填）")}</b></span>
+                    <span>出貨日期：<b>${esc(meta.shipDate || "（未填）")}</b></span>
+                    <span>品項：<b>${meta.itemCount}</b> 項</span>
+                    <span>棧板：<b>${plan.pallets.length}</b> 板</span>
+                    <span>總材積：<b>${fmt(totalCubic)}</b> 才</span>
+                    <span>總重量：<b>${fmt(totalWeight, 1)}</b> kg</span>
+                    <span>條碼欄位：<b>${meta.hasBarcode ? "有" : "未發現"}</b></span>
+                    ${plan.notFound.length ? `<span class="text-rose-300">查無產品主檔：<b>${plan.notFound.length}</b> 項（未分板）</span>` : ""}
+                </div>`;
+
+            const lotsByCode = new Map(lotRows.map((r) => [r.code + "|" + r.item, r.lots]));
+            $("result").innerHTML = plan.pallets.map((p) => `
+                <div class="bg-slate-800 rounded-2xl border ${p.cubic > plan.cap ? "border-rose-500/60" : "border-slate-700/60"} overflow-hidden">
+                    <div class="flex flex-wrap gap-x-5 gap-y-1 px-5 py-3 bg-slate-900/50 text-sm">
+                        <b class="text-amber-300">棧板 ${p.no}（${esc(p.kind)}）</b>
+                        <span>${p.items.length} 項</span>
+                        <span>材積 <b class="${p.cubic > plan.cap ? "text-rose-300" : ""}">${fmt(p.cubic)} 才</b></span>
+                        <span>重量 ${fmt(p.weight, 1)} kg</span>
+                        <span>裝載率 ${fmt(p.ratio * 100, 1)}%</span>
+                        ${p.cubic > plan.cap ? `<span class="text-rose-300 font-bold">超上限 ${fmt(plan.cap)} 才</span>` : ""}
+                    </div>
+                    <div class="overflow-x-auto"><table class="w-full text-sm">
+                        <thead><tr class="text-left text-slate-400 border-b border-slate-700">
+                            <th class="px-4 py-2">項次</th><th class="px-4 py-2">品號</th><th class="px-4 py-2">品名</th>
+                            <th class="px-4 py-2 text-right">訂單數量</th><th class="px-4 py-2">撿貨數量</th>
+                            <th class="px-4 py-2 text-right">材積（才）</th><th class="px-4 py-2 text-right">重量（kg）</th>
+                            <th class="px-4 py-2">效期</th><th class="px-4 py-2">備註</th>
+                        </tr></thead>
+                        <tbody>${p.items.map((r) => {
+                            const lots = lotsByCode.get(r.code + "|" + r.item) || [];
+                            const lotText = lots.map((l) => {
+                                const d = l.expiry instanceof Date ? l.expiry.toISOString().slice(0, 10) : String(l.expiry || "—");
+                                return `<span class="${l.warn ? "text-rose-300 font-bold" : ""}">${esc(d)}（${fmt(l.qty, 0)}）${l.warn ? " " + esc(l.warn) : ""}</span>`;
+                            }).join("<br>") || "—";
+                            return `<tr class="border-b border-slate-800">
+                                <td class="px-4 py-2 font-mono">${esc(r.item)}</td>
+                                <td class="px-4 py-2 font-mono">${esc(r.code)}</td>
+                                <td class="px-4 py-2">${esc(r.name)}</td>
+                                <td class="px-4 py-2 text-right">${fmt(r.origQty, 0)} ${esc(r.originUnit)}</td>
+                                <td class="px-4 py-2 font-bold">${esc(r.pickText)}</td>
+                                <td class="px-4 py-2 text-right">${fmt(r.shipQty * r.unitCubic)}</td>
+                                <td class="px-4 py-2 text-right">${fmt(r.shipQty * r.unitWeight, 1)}</td>
+                                <td class="px-4 py-2 text-xs">${lotText}</td>
+                                <td class="px-4 py-2 text-xs text-slate-400">${esc(r.remark || "")}</td>
+                            </tr>`;
+                        }).join("")}</tbody>
+                    </table></div>
+                </div>`).join("")
+                + (plan.notFound.length ? `
+                <div class="bg-rose-500/10 border border-rose-500/40 rounded-2xl p-5 text-sm">
+                    <b class="text-rose-300">未分板／無產品資料（${plan.notFound.length} 項）</b>
+                    ${plan.notFound.map((r) => `<div class="mt-1">${esc(r.item)} ${esc(r.code)} ${esc(r.name)} ${fmt(r.origQty, 0)}${esc(r.originUnit)}</div>`).join("")}
+                </div>` : "");
+        }
+
+        async function runPlan() {
+            if (!selectedFile) return;
+            $("status").textContent = "解析訂單中...";
+            try {
+                const wb = XLSX.read(await selectedFile.arrayBuffer(), { type: "array", cellDates: true });
+                const { orders, lots, hasBarcode } = parseOrderWorkbook(wb);
+                if (!orders.length) throw new Error("訂單檔沒有品項資料");
+                $("status").textContent = `讀取產品主檔（${orders.length} 項）...`;
+                const products = await loadProducts([...new Set(orders.map((o) => o.code))]);
+                const converted = orders.map((o) => convertItem(o, products.get(o.code) || null, boxList));
+                const warnDays = Number($("p-warn").value) || 30;
+                const { rows: lotRows, warnings } = allocateLots(converted, lots, warnDays, new Date());
+                const plan = planPallets(converted, {
+                    stdCubic: Number($("p-std").value) || 55,
+                    fullOverloadPct: 5,
+                    looseOverloadPct: Number($("p-loose").value) || 0,
+                });
+                render(plan, lotRows, warnings, {
+                    vendor: $("vendor").value.trim(), shipDate: $("ship-date").value.trim(),
+                    itemCount: orders.length, hasBarcode,
+                });
+                $("status").textContent = `排板完成（預覽，未寫入資料庫）：${plan.pallets.length} 板`;
+            } catch (e) {
+                $("status").textContent = "";
+                showBanner("排板失敗：" + (e.message || e), "error");
+            }
+        }
+
+        document.addEventListener("DOMContentLoaded", async () => {
+            profile = await requireRole(["admin", "supervisor"]);
+            if (!profile) return;
+            $("user-display").innerText = `${profile.display_name || CURRENT_USER_NAME} (${profile.role})`;
+            if (profile.role === "admin") $("box-admin").classList.remove("hidden");
+            await loadBoxList();
+
+            const input = $("order-file"), drop = $("drop");
+            const pick = (file) => {
+                if (!file) return;
+                selectedFile = file;
+                $("selected").textContent = file.name;
+                const { vendor, shipDate } = parseFileName(file.name.replace(/\.[^.]+$/, ""));
+                if (vendor) $("vendor").value = vendor;
+                if (shipDate) $("ship-date").value = shipDate;
+                $("btn-plan").disabled = false;
+            };
+            input.addEventListener("change", () => pick(input.files?.[0]));
+            drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("bg-amber-500/20"); });
+            drop.addEventListener("dragleave", () => drop.classList.remove("bg-amber-500/20"));
+            drop.addEventListener("drop", (e) => {
+                e.preventDefault(); drop.classList.remove("bg-amber-500/20");
+                pick(e.dataTransfer.files?.[0]);
+            });
+            $("btn-plan").addEventListener("click", runPlan);
+            $("box-add").addEventListener("click", async () => {
+                const keyword = $("box-keyword").value.trim();
+                const packs = Number($("box-packs").value) || 0;
+                if (!keyword || packs <= 0) { showBanner("請填關鍵字與每盒包數", "error"); return; }
+                const { error } = await supabase.from("pallet_box_products")
+                    .upsert({ keyword, packs_per_box: packs, is_active: true, updated_at: new Date().toISOString() }, { onConflict: "keyword" });
+                if (error) { showBanner("儲存失敗：" + error.message, "error"); return; }
+                $("box-keyword").value = ""; $("box-packs").value = "";
+                await loadBoxList();
+            });
+        });
+    </script>
+</body>
+</html>
