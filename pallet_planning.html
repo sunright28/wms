@@ -114,8 +114,10 @@
                     <input id="p-warn" type="number" value="30" min="0" step="1" class="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
                 </label>
             </div>
+            <div id="precheck" class="hidden rounded-2xl border px-4 py-3 text-base font-bold"></div>
             <button id="btn-plan" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-900 text-lg font-black py-3.5 rounded-xl cursor-pointer disabled:opacity-40" disabled>開始排板預覽</button>
             <button id="btn-write" class="hidden w-full bg-emerald-500 hover:bg-emerald-400 text-slate-900 text-lg font-black py-3.5 rounded-xl cursor-pointer disabled:opacity-40" disabled>寫入資料庫</button>
+            <p id="write-note" class="hidden text-sm font-bold"></p>
             <div id="print-controls" class="hidden space-y-3">
                 <div class="flex flex-wrap items-center gap-3 text-sm">
                     <span class="font-bold text-slate-300">效期日期格式</span>
@@ -329,6 +331,98 @@
                 </div>` : "");
         }
 
+
+        // 排板前預查（2026-12-17）：選檔解析出廠商/日期後先查 orders 是否已排過。
+        let precheckSeq = 0, precheckTimer = null;
+        function setPrecheck(kind, html) {
+            const el = $("precheck");
+            const styles = {
+                checking: "bg-slate-900/60 border-slate-600 text-slate-200",
+                ok: "bg-emerald-500/15 border-emerald-400/60 text-emerald-200",
+                warn: "bg-amber-500/15 border-amber-400/70 text-amber-200",
+                danger: "bg-rose-500/15 border-rose-400/70 text-rose-200",
+                unknown: "bg-slate-900/60 border-amber-400/50 text-amber-200",
+            };
+            el.className = "rounded-2xl border px-4 py-3 text-base font-bold " + (styles[kind] || styles.checking);
+            el.innerHTML = html;
+            const note = $("write-note");
+            if (kind === "warn") {
+                note.className = "text-sm font-bold text-amber-300";
+                note.textContent = "提醒：此訂單已排過，寫入時會跳警告，可選取消或覆蓋舊訂單。";
+            } else if (kind === "danger") {
+                note.className = "text-sm font-bold text-rose-300";
+                note.textContent = "提醒：此訂單已開始撿貨，不可覆蓋寫入。";
+            } else if (kind === "unknown") {
+                note.className = "text-sm font-bold text-amber-300";
+                note.textContent = "提醒：無法確認是否已排過，寫入時仍會做重複檢查。";
+            } else {
+                note.className = "hidden text-sm font-bold";
+                note.textContent = "";
+            }
+        }
+        async function checkExistingOrder() {
+            const vendor = $("vendor").value.trim();
+            const mmdd = $("ship-date").value.trim();
+            const seq = ++precheckSeq;
+            if (!vendor || !/^\d{4}$/.test(mmdd)) {
+                $("precheck").classList.add("hidden");
+                $("write-note").classList.add("hidden");
+                return;
+            }
+            const orderNo = `${vendor}_${mmdd}`;
+            setPrecheck("checking", `查詢資料庫中：訂單 ${esc(orderNo)} 是否已排過...`);
+            try {
+                const { data: order, error } = await supabase.from("orders")
+                    .select("id,order_no,total_pallets,total_pieces,created_at,pallets_picked")
+                    .eq("order_no", orderNo).maybeSingle();
+                if (seq !== precheckSeq) return;
+                if (error) throw error;
+                if (!order) {
+                    setPrecheck("ok", `✓ 未排過：資料庫沒有訂單 ${esc(orderNo)}，可安心排板寫入。`);
+                    return;
+                }
+                const { data: pallets, error: pErr } = await supabase.from("pallet_orders")
+                    .select("id,status").eq("order_id", order.id);
+                if (seq !== precheckSeq) return;
+                if (pErr) throw pErr;
+                const palletIds = (pallets || []).map((x) => x.id);
+                let itemCount = 0, pickedCount = 0;
+                if (palletIds.length) {
+                    const { count, error: iErr } = await supabase.from("pallet_items")
+                        .select("id", { count: "exact", head: true }).in("order_pallet_id", palletIds);
+                    if (seq !== precheckSeq) return;
+                    if (iErr) throw iErr;
+                    itemCount = count || 0;
+                    const { count: pc, error: pcErr } = await supabase.from("pallet_items")
+                        .select("id", { count: "exact", head: true })
+                        .in("order_pallet_id", palletIds).gt("qty_picked_pcs", 0);
+                    if (seq !== precheckSeq) return;
+                    if (pcErr) throw pcErr;
+                    pickedCount = pc || 0;
+                }
+                const statusCount = {};
+                for (const x of pallets || []) statusCount[x.status || "待撿貨"] = (statusCount[x.status || "待撿貨"] || 0) + 1;
+                const statusText = Object.entries(statusCount).map(([k, v]) => `${k} ${v} 板`).join("、") || "無棧板";
+                const started = pickedCount > 0 || (order.pallets_picked || 0) > 0
+                    || (pallets || []).some((x) => (x.status || "待撿貨") !== "待撿貨");
+                const created = order.created_at
+                    ? new Date(order.created_at).toLocaleString("zh-TW", { hour12: false }) : "—";
+                const detail = `訂單 ${esc(order.order_no)}：${order.total_pallets ?? palletIds.length} 板、品項 ${itemCount} 列、建立時間 ${esc(created)}、撿貨狀態 ${esc(statusText)}`;
+                if (started) {
+                    setPrecheck("danger", `✕ 已排過且已開始撿貨：${detail}。預覽可跑，但不可覆蓋寫入。`);
+                } else {
+                    setPrecheck("warn", `⚠ 已排過：${detail}。預覽可跑，寫入時可選取消或覆蓋。`);
+                }
+            } catch (e) {
+                if (seq !== precheckSeq) return;
+                setPrecheck("unknown", `？ 無法確認訂單 ${esc(orderNo)} 是否已排過（${esc(e.message || e)}），不影響預覽，寫入時仍會檢查。`);
+            }
+        }
+        function schedulePrecheck() {
+            clearTimeout(precheckTimer);
+            precheckTimer = setTimeout(checkExistingOrder, 400);
+        }
+
         async function runPlan() {
             if (!selectedFile) return;
             $("status").textContent = "解析訂單中...";
@@ -389,6 +483,7 @@
                 $("btn-write").classList.add("hidden");
                 $("btn-write").disabled = true;
                 $("write-result").classList.add("hidden");
+                checkExistingOrder();
             };
             input.addEventListener("change", () => pick(input.files?.[0]));
             drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("bg-amber-500/20"); });
@@ -579,6 +674,7 @@
                     <a class="text-amber-300 underline ml-2" href="order_dashboard.html">前往訂單看板</a>
                     <a class="text-amber-300 underline ml-2" href="pda_picking.html">前往撿貨頁</a>`;
                 showBanner(`寫入完成：${data.order_no}（${data.pallets} 板）`, "success");
+                checkExistingOrder();
             } catch (e) {
                 const raw = String(e.message || e);
                 let msg = raw;
@@ -590,6 +686,8 @@
             }
         }
 
+            $("vendor").addEventListener("input", schedulePrecheck);
+            $("ship-date").addEventListener("input", schedulePrecheck);
             $("btn-plan").addEventListener("click", runPlan);
             $("btn-write").addEventListener("click", writePlan);
             document.querySelectorAll("[data-print]").forEach((btn) => {
