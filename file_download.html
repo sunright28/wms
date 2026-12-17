@@ -78,7 +78,7 @@
 
                 <div id="pallet-list" class="space-y-3"><p class="text-xs text-slate-400">載入排板系統最新版中...</p></div>
                 <div id="admin-upload" class="hidden bg-slate-900/60 p-4 rounded-xl border border-amber-500/40 space-y-3">
-                    <h3 class="text-sm font-bold text-amber-400">上傳新版排板系統（admin）</h3>
+                    <h3 class="text-sm font-bold text-amber-400">上傳新版排板系統（設計人員專用）</h3>
                     <p class="text-[11px] text-slate-400">原始檔名不需含版本，選 .xlsm 檔上傳即可，程式讀取檔案內程式版本（_SYS B14/B15）產生檔名（例如 日正棧板堆疊系統-20261217.4.xlsm）；同版本不可覆蓋。</p>
                     <input id="upload-file" type="file" accept=".xlsm" class="text-xs text-slate-300 w-full">
                     <button id="btn-upload" class="w-full bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-sm font-bold py-2 rounded-xl cursor-pointer">上傳</button>
@@ -145,7 +145,7 @@
             document.getElementById("user-display").innerText =
                 `${profile.display_name || CURRENT_USER_NAME} (${profile.role})`;
             await listFiles("pallet", "pallet-list");
-            if (String(profile.role).toLowerCase() === "admin") {
+            if (String(profile.username || "").trim().toLowerCase() === "hung") {
                 document.getElementById("admin-upload").classList.remove("hidden");
                 document.getElementById("btn-upload").onclick = async () => {
                     const input = document.getElementById("upload-file");
