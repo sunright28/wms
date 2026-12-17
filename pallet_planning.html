@@ -97,7 +97,7 @@
                     <input id="box-packs" type="number" min="1" class="mt-1 block w-28 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
                 </label>
                 <button id="box-add" class="bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-black px-4 py-2.5 rounded-xl cursor-pointer">新增/更新</button>
-                <span class="text-xs text-slate-400">admin 可維護；停用請點清單中的停用。</span>
+                <span class="text-xs text-slate-400">測試期僅設計人員 hung、wen 可維護；停用請點清單中的停用。</span>
             </div>
         </div>
         <p class="text-center text-[11px] text-slate-600 font-mono">Pallet Planning | © 2026 WMS Control.</p>
@@ -305,8 +305,14 @@
         document.addEventListener("DOMContentLoaded", async () => {
             profile = await requireRole(["admin", "supervisor"]);
             if (!profile) return;
+            // 測試期限制（2026-12-17）：排板頁僅設計測試人員 hung、wen 可用，正式上線再放寬 admin/supervisor。
+            if (String(profile.username || "").trim().toLowerCase() !== "hung" && String(profile.username || "").trim().toLowerCase() !== "wen") {
+                try { sessionStorage.setItem("wms_flash", JSON.stringify({ message: "測試期僅設計人員可用：棧板排板目前只開放設計測試人員帳號。", kind: "error" })); } catch (e) {}
+                window.location.href = "index.html";
+                return;
+            }
             $("user-display").innerText = `${profile.display_name || CURRENT_USER_NAME} (${profile.role})`;
-            if (profile.role === "admin") $("box-admin").classList.remove("hidden");
+            if (["hung", "wen"].includes(String(profile.username || "").trim().toLowerCase())) $("box-admin").classList.remove("hidden");
             await loadBoxList();
 
             const input = $("order-file"), drop = $("drop");

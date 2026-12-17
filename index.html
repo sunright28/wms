@@ -224,7 +224,9 @@ html: `
 },
 {
 id: 'pallet_planning',
+// 測試期限制（2026-12-17）：僅設計測試人員 hung、wen 顯示，正式上線再放寬 admin/supervisor。
 allowedRoles: ['admin', 'supervisor'],
+allowedUsers: ['hung', 'wen'],
 html: `
 <a href="pallet_planning.html" class="flex items-center gap-4 bg-slate-800/80 hover:bg-slate-800 p-5 rounded-2xl border border-slate-700/60 shadow-md hover:border-amber-500/50 hover:shadow-amber-900/20 transition-all duration-200 group block">
 <div class="bg-amber-500/10 text-amber-400 p-3 rounded-xl group-hover:scale-110 transition-transform flex items-center justify-center w-11 h-11">
@@ -310,7 +312,7 @@ html: `
 ];
 
 menuItems.forEach(item => {
-if (item.allowedRoles.includes(role)) {
+if (item.allowedRoles.includes(role) && (!item.allowedUsers || item.allowedUsers.includes(String(userObject.username || '').trim().toLowerCase()))) {
 container.insertAdjacentHTML('beforeend', item.html);
 }
 });
