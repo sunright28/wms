@@ -457,3 +457,72 @@ export function buildWritePayload({ vendor, mmdd, shipDateIso, plan, lotRows }) 
     pallets,
   };
 }
+
+// ── 第三期列印報表資料 ──────────────────────────────────────
+// 效期顯示格式：只影響效期欄，列印日期固定 yyyy/mm/dd hh:mm。
+export function formatExpiryDate(expiry, fmt = "mm/dd/yyyy") {
+  if (!expiry) return "";
+  const d = expiry instanceof Date ? expiry : new Date(expiry);
+  if (isNaN(d)) return String(expiry);
+  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, "0"), day = String(d.getDate()).padStart(2, "0");
+  return fmt === "yyyy/mm/dd" ? `${y}/${m}/${day}` : `${m}/${day}/${y}`;
+}
+
+export function formatPrintDate(now = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}/${p(now.getMonth() + 1)}/${p(now.getDate())} ${p(now.getHours())}:${p(now.getMinutes())}`;
+}
+
+// 依效期拆列組報表資料（棧板標籤/對點共用）：一效期一列，
+// 撿貨/訂單數量文字與件數比照 Excel finalG/finalH/pieceValue。
+export function buildReportData({ plan, lotRows, converted }) {
+  const lotQueues = new Map();
+  for (const r of lotRows || []) {
+    lotQueues.set(r.code + "|" + r.item, (r.lots || []).map((l) => ({ ...l, remaining: Number(l.qty) || 0 })));
+  }
+  const pallets = plan.pallets.map((p) => {
+    const segments = [];
+    let serial = 1;
+    for (const r of p.items) {
+      const ratio = r.shipQtyFull > 0 ? r.shipQty / r.shipQtyFull : 1;
+      let segmentPacks = (Number(r.totalPacks) || 0) * ratio;
+      const queue = lotQueues.get(r.code + "|" + r.item) || [];
+      while (segmentPacks > 0.01) {
+        let expiry = null, warn = "", take;
+        while (queue.length && queue[0].remaining <= 0.01) queue.shift();
+        if (queue.length) {
+          const lot = queue[0];
+          take = Math.min(segmentPacks, lot.remaining);
+          lot.remaining -= take;
+          expiry = lot.expiry;
+          warn = lot.warn || "";
+        } else {
+          take = segmentPacks;
+        }
+        segmentPacks -= take;
+        const pick = segmentPick(r, take);
+        segments.push({
+          serial: serial++, item: r.item, code: r.code,
+          name: r.name + (String(warn).includes("效期不足") ? " (效期不足)" : ""),
+          expiry, warn, pickText: pick.text, pieces: pick.pieces,
+          orderText: segmentOrderText(r, take),
+          unitWeight: Number(r.weightPerCarton ?? r.unitWeight) || 0,
+        });
+      }
+    }
+    return {
+      no: p.no, kind: p.kind, cubic: p.cubic, weight: p.weight, ratio: p.ratio,
+      items: p.items, segments,
+      pieces: segments.reduce((s, x) => s + x.pieces, 0),
+    };
+  });
+  const palletOf = new Map();
+  for (const p of plan.pallets) {
+    for (const r of p.items) {
+      const key = r.code + "|" + r.item;
+      if (!palletOf.has(key)) palletOf.set(key, []);
+      if (!palletOf.get(key).includes(p.no)) palletOf.get(key).push(p.no);
+    }
+  }
+  return { pallets, palletOf, notFound: plan.notFound || [], cap: plan.cap };
+}
