@@ -76,11 +76,7 @@
 
             <div class="space-y-3" id="download-list">
 
-                <div id="pallet-list" class="space-y-3"><p class="text-xs text-slate-400">載入排板系統清單中...</p></div>
-                <details class="bg-slate-900/60 p-4 rounded-xl border border-slate-800">
-                    <summary class="text-sm font-bold text-slate-300 cursor-pointer">歷史版本封存</summary>
-                    <div id="archive-list" class="space-y-2 mt-3"><p class="text-xs text-slate-400">載入中...</p></div>
-                </details>
+                <div id="pallet-list" class="space-y-3"><p class="text-xs text-slate-400">載入排板系統最新版中...</p></div>
                 <div id="admin-upload" class="hidden bg-slate-900/60 p-4 rounded-xl border border-amber-500/40 space-y-3">
                     <h3 class="text-sm font-bold text-amber-400">上傳新版排板系統（admin）</h3>
                     <p class="text-[11px] text-slate-400">原始檔名不需含版本，選 .xlsm 檔上傳即可，程式讀取檔案內程式版本（_SYS B14/B15）產生檔名（例如 日正棧板堆疊系統-20261217.4.xlsm）；同版本不可覆蓋。</p>
@@ -128,7 +124,13 @@
                 .list(prefix, { limit: 100, sortBy: { column: "name", order: "desc" } });
             if (error) { el.innerHTML = `<p class="text-xs text-rose-400">清單載入失敗：${error.message}</p>`; return []; }
             const files = (data || []).filter(f => f.name.endsWith(".xlsm"));
-            el.innerHTML = files.length ? files.map(f => `
+            // 只顯示最新版：依版本日期.次數排序取最大，舊版保留在 bucket 不顯示
+            const verKey = name => {
+                const m = name.match(/(\d{8})(?:\.(\d+))?\.xlsm$/i);
+                return m ? Number(m[1]) * 10000 + Number(m[2] || 0) : -1;
+            };
+            const latest = [...files].sort((a, b) => verKey(b.name) - verKey(a.name)).slice(0, 1);
+            el.innerHTML = latest.length ? latest.map(f => `
                 <button onclick="downloadToolFile('${prefix}','${f.name}')" class="w-full flex items-center gap-4 bg-slate-900/60 hover:bg-slate-900 p-4 rounded-xl border border-slate-800 hover:border-cyan-500/40 text-left cursor-pointer">
                     <i class="fa-regular fa-file-excel text-xl text-emerald-400"></i>
                     <span class="flex-1 min-w-0"><span class="block text-sm font-bold text-slate-200 truncate">${friendly(prefix, f.name)}</span>
@@ -143,7 +145,6 @@
             document.getElementById("user-display").innerText =
                 `${profile.display_name || CURRENT_USER_NAME} (${profile.role})`;
             await listFiles("pallet", "pallet-list");
-            await listFiles("archive", "archive-list");
             if (String(profile.role).toLowerCase() === "admin") {
                 document.getElementById("admin-upload").classList.remove("hidden");
                 document.getElementById("btn-upload").onclick = async () => {
