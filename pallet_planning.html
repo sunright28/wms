@@ -918,23 +918,28 @@
             const newPage = () => { pages.push(cur); cur = ""; remain = PR_CONTENT_MM; curHasContent = false; };
             for (const block of blocks) {
                 if (block.tableGroups) {
+                    // 量測失敗（高度 0）時用保守估計，避免整表擠進一頁被裁切：
+                    // 表頭約 10mm、含 8mm 方框的列約 10.5mm。
+                    const theadMm = block.theadMm > 1 ? block.theadMm : 10;
                     let pending = [];
-                    let pendingMm = 0;
                     const flush = () => {
                         if (!pending.length) return;
                         cur += block.render(pending);
-                        remain -= block.theadMm + pendingMm;
                         curHasContent = true;
-                        pending = []; pendingMm = 0;
+                        pending = [];
                     };
                     for (const g of block.tableGroups) {
-                        const need = (pending.length ? 0 : block.theadMm) + g.heightMm;
-                        if (need > remain && (pending.length || curHasContent)) {
+                        const groupMm = g.heightMm > 1 ? g.heightMm : g.idxs.length * 10.5;
+                        // remain 必須隨已排入的列即時扣減（含每頁表頭），
+                        // 否則單列永遠小於 remain、永不換頁，超過一頁的列全被裁掉。
+                        const need = (pending.length ? 0 : theadMm) + groupMm;
+                        if (need > remain && (pending.length || curHasContent || cur)) {
                             flush();
                             newPage();
                         }
+                        if (!pending.length) remain -= theadMm;
                         pending.push(...g.idxs);
-                        pendingMm += g.heightMm;
+                        remain -= groupMm;
                     }
                     flush();
                 } else {
