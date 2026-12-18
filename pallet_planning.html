@@ -55,13 +55,13 @@
             table.pr thead { display: table-header-group; }
             table.pr tr { page-break-inside: avoid; }
             .pr-c { text-align: center; } .pr-r { text-align: right; }
-            .pr-check { line-height: 1; vertical-align: middle; }
-            .pr-box { display: inline-block; width: 6mm; height: 6mm;
+            .pr-check { line-height: 1; vertical-align: middle; width: 11mm; padding-left: 1mm; padding-right: 1mm; }
+            .pr-box { display: inline-block; width: 8mm; height: 8mm;
                 border: 1.5px solid #000; vertical-align: middle; box-sizing: border-box; }
             .pr-box-head { position: relative; }
             .pr-box-head::after { content: "✓"; position: absolute; left: 0; top: 50%;
                 width: 100%; transform: translateY(-54%); text-align: center;
-                font-size: 5mm; line-height: 1; font-weight: 900; }
+                font-size: 6.5mm; line-height: 1; font-weight: 900; }
             .pr-sub td { background: #f7f7f7; }
             .pr-notfound td { background: #96f0f0; }
             .pr-blue { color: #00c; font-weight: 700; }
@@ -675,7 +675,7 @@
                         <span class="pr-pieces">共 ${p.pieces} 件</span>
                     </div>
                     <table class="pr"><thead><tr>
-                        <th>No.</th><th>項次</th><th>品號</th><th>品名</th><th>效期</th><th><span class="pr-box pr-box-head"></span></th><th>撿貨數量</th><th>訂單數量</th><th>重/箱</th>
+                        <th>No.</th><th>項次</th><th>品號</th><th>品名</th><th>效期</th><th class="pr-c pr-check"><span class="pr-box pr-box-head"></span></th><th>撿貨數量</th><th>訂單數量</th><th>重/箱</th>
                     </tr></thead><tbody>
                     ${p.segments.map((x) => `<tr>
                         <td class="pr-c">${x.serial}</td><td class="pr-c">${esc(x.item)}</td>
@@ -716,7 +716,7 @@
                 <div class="pr-order">訂單名稱：${esc(orderDisplayName())} (共計：${lastItemCount} 筆)
 說明：☒ 品項未參與分板計算。</div>
                 <table class="pr"><thead><tr>
-                    <th>棧板#</th><th>No.</th><th>項次</th><th>品號</th><th>品名</th><th><span class="pr-box pr-box-head"></span></th><th>出貨數量</th><th>訂單數量</th>
+                    <th>棧板#</th><th>No.</th><th>項次</th><th>品號</th><th>品名</th><th class="pr-c pr-check"><span class="pr-box pr-box-head"></span></th><th>出貨數量</th><th>訂單數量</th>
                 </tr></thead><tbody>${rows}</tbody></table>
             </section>`;
         }
@@ -761,7 +761,7 @@
                 <div class="pr-order">訂單名稱：${esc(orderDisplayName())} (共計：${data.pallets.reduce((s, p) => s + p.items.length, 0)} 筆)
 說明：本報表依棧板編號排序產出。</div>
                 <table class="pr"><thead><tr>
-                    <th>棧板#</th><th>No.</th><th>項次</th><th>品號</th><th>品名</th><th><span class="pr-box pr-box-head"></span></th><th>出貨箱數</th><th>訂單數量</th>
+                    <th>棧板#</th><th>No.</th><th>項次</th><th>品號</th><th>品名</th><th class="pr-c pr-check"><span class="pr-box pr-box-head"></span></th><th>出貨箱數</th><th>訂單數量</th>
                 </tr></thead><tbody>${body}</tbody></table>
             </section>`;
         }
