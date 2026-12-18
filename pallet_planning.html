@@ -59,10 +59,13 @@
         .pr-measure .pr-pallet-title { display: flex; justify-content: space-between;
             align-items: center; font-size: 14pt; font-weight: 900; }
         .pr-measure .pr-pallet-title .pr-pieces { font-size: 16pt; }
-        /* 斑馬紋：資料列每隔一列淺灰底（JS 依品項序加 pr-alt，對點主列+效期列同組同色） */
+        /* 斑馬紋：分板/原始資料列每隔一列淺灰底（JS 依品項序加 pr-alt）；
+           棧板對點不跳列套色，主列與效期列底色一致（白底） */
         .pr-measure table.pr tr.pr-alt td { background: #eeeeee; }
-        .pr-measure table.pr tr.pr-sub td { background: #f7f7f7; }
-        .pr-measure table.pr tr.pr-sub.pr-alt td { background: #e0e0e0; }
+        /* 對點每列高度一致：主列無方框、效期列有 8mm 方框，統一列高 10.2mm
+           （8mm 方框+上下 padding 1.1mm×2），品名兩行時自然撐高 */
+        .pr-measure table.pr.pr-check-table tbody td { height: 10.2mm;
+            box-sizing: border-box; vertical-align: middle; }
         .pr-measure table.pr tr.pr-notfound td { background: #96f0f0; }
         @media print {
             /* 手動分頁：頁首頁碼為每份報表獨立計數、頁尾中間為全部合計，
@@ -137,11 +140,13 @@
                 font-size: 6.5mm; line-height: 1; font-weight: 900; }
             /* 底色強制列印：即使未勾選「背景圖形」也盡量印出表頭/棧板列/斑馬紋底色 */
             .pr-manual-page, .pr-manual-page * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-            /* 斑馬紋：資料列每隔一列淺灰底，表頭/棧板列不變；
-               對點主列+效期列同組同色，效期列再深一階區分層級；未分板列維持青色 */
+            /* 斑馬紋：分板/原始資料列每隔一列淺灰底，表頭/棧板列不變；
+               棧板對點不跳列套色，主列與效期列底色一致（白底）；未分板列維持青色 */
             table.pr tr.pr-alt td { background: #eeeeee; }
-            .pr-sub td { background: #f7f7f7; }
-            table.pr tr.pr-sub.pr-alt td { background: #e0e0e0; }
+            /* 對點每列高度一致：統一列高 10.2mm（8mm 方框+上下 padding），
+               主列與效期列同高，品名兩行時自然撐高 */
+            table.pr.pr-check-table tbody td { height: 10.2mm;
+                box-sizing: border-box; vertical-align: middle; }
             .pr-notfound td { background: #96f0f0; }
             .pr-blue { color: #00c; font-weight: 700; }
             /* 舊固定頁尾已由 @page margin boxes 取代，隱藏避免重疊（reportFooter 產生的 div 不再顯示） */
@@ -833,13 +838,13 @@
                 }
                 return p.items.map((r) => {
                     n++;
-                    const subs = (segByItem.get(r.code + "|" + r.item) || []).map((x) => `<tr class="pr-sub${n % 2 === 0 ? " pr-alt" : ""}">
+                    const subs = (segByItem.get(r.code + "|" + r.item) || []).map((x) => `<tr class="pr-sub">
                         <td></td><td></td><td></td>
                         <td class="pr-name">　└▶ 效期：${esc(formatExpiryDate(x.expiry, fmtExp))}</td>
                         <td class="pr-c pr-check"><span class="pr-box"></span></td>
                         <td class="pr-c pr-qty"><b>${esc(x.pickText)}</b></td>
                         <td class="pr-c pr-qty"><b>${esc(x.orderText)}</b></td></tr>`).join("");
-                    return `<tr${n % 2 === 0 ? ' class="pr-alt"' : ""}>
+                    return `<tr>
                         <td class="pr-c"><b><u>${p.no}</u></b></td><td class="pr-c">${n}</td>
                         <td class="pr-c pr-code">${esc(r.code)}</td>
                         <td class="pr-name">${esc(r.name)}</td><td class="pr-c pr-check"></td>
@@ -859,7 +864,7 @@
                 <div class="pr-meta"><span></span><span>列印日期: ${printDate}</span></div>
                 <div class="pr-order">訂單名稱：${esc(orderDisplayName())} (共計：${data.pallets.reduce((s, p) => s + p.items.length, 0)} 筆)
 說明：本報表依棧板編號排序產出。</div>
-                <table class="pr"><colgroup><col style="width:12mm"><col style="width:11mm"><col style="width:17mm"><col style="width:96mm"><col style="width:11mm"><col style="width:21.5mm"><col style="width:21.5mm"></colgroup><thead><tr>
+                <table class="pr pr-check-table"><colgroup><col style="width:12mm"><col style="width:11mm"><col style="width:17mm"><col style="width:96mm"><col style="width:11mm"><col style="width:21.5mm"><col style="width:21.5mm"></colgroup><thead><tr>
                     <th>棧板</th><th>No.</th><th>品號</th><th>品名</th><th class="pr-c pr-check"><span class="pr-box pr-box-head"></span></th><th>出貨箱數</th><th>訂單數量</th>
                 </tr></thead><tbody>${body}</tbody></table>
             </section>`;
@@ -938,7 +943,7 @@
                             heightMm: idxs.reduce((sum, i) => sum + (m.rowMm[i] || 0), 0),
                         })),
                         theadMm: m.theadMm,
-                        render: (idxs) => `<table class="pr">${colgroup}${thead}<tbody>${idxs.map((i) => rows[i].outerHTML).join("")}</tbody></table>`,
+                        render: (idxs) => `<table class="${t.className}">${colgroup}${thead}<tbody>${idxs.map((i) => rows[i].outerHTML).join("")}</tbody></table>`,
                     });
                 }
             }
