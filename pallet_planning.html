@@ -48,6 +48,17 @@
                 background: #dce6f1; border: 1px solid #000; font-size: 14pt; font-weight: 900;
                 padding: 1.5mm 3mm; }
             .pr-pallet-head .pr-pieces { font-size: 16pt; }
+            table.pr tr.pr-pallet-row { break-inside: avoid; break-after: avoid;
+                page-break-inside: avoid; page-break-after: avoid; }
+            /* 同一棧板整塊不拆頁：放不下整板移到下一頁；
+               品項多到超過一頁時瀏覽器自然跨頁，thead 每頁重複。 */
+            table.pr tbody.pr-pallet-group { break-inside: avoid; page-break-inside: avoid; }
+            table.pr tr.pr-pallet-row td { background: #dce6f1; border: 1px solid #000;
+                border-top: 3mm solid #fff; padding: 1.5mm 3mm; }
+            table.pr tbody:first-of-type tr.pr-pallet-row td { border-top: 1px solid #000; }
+            .pr-pallet-title { display: flex; justify-content: space-between; align-items: center;
+                font-size: 14pt; font-weight: 900; }
+            .pr-pallet-title .pr-pieces { font-size: 16pt; }
             .pr-over { color: #c00 !important; }
             table.pr { width: 100%; border-collapse: collapse; font-size: 14pt; line-height: 1.3; table-layout: fixed; }
             table.pr th, table.pr td { border: 1px solid #666; padding: 1.1mm 1.4mm; overflow-wrap: anywhere; }
@@ -664,20 +675,15 @@
             const fmtExp = expiryFmt();
             const totalWeight = data.pallets.reduce((s, p) => s + p.weight, 0);
             const totalCubic = data.pallets.reduce((s, p) => s + p.cubic, 0);
-            return data.pallets.map((p) => {
+            const palletGroups = data.pallets.map((p) => {
                 const over = p.cubic > data.cap;
-                return `<section class="pr-page">
-                    <div class="pr-headline"><span>棧板分板明細</span><span>${esc(orderDisplayName())}</span></div>
-                    <h1 class="pr-title">出貨產品標籤</h1>
-                    <div class="pr-meta"><span>版本:${ONLINE_VERSION}</span><span>列印日期: ${printDate}</span></div>
-                    <div class="pr-total">訂單總計：${data.pallets.length} 板 ， 總重量 ${fmt(totalWeight, 1)} kg ， 總材積 ${fmt(totalCubic, 1)} 才 。</div>
-                    <div class="pr-pallet-head ${over ? "pr-over" : ""}">
-                        <span>棧板 #${p.no}　重量：${fmt(p.weight, 1)}kg　材積：${fmt(p.cubic, 1)}才 (${fmt(p.ratio * 100, 1)}%)${over ? `　超上限 ${fmt(data.cap)} 才` : ""}</span>
-                        <span class="pr-pieces">共 ${p.pieces} 件</span>
-                    </div>
-                    <table class="pr"><colgroup><col style="width:11mm"><col style="width:20mm"><col style="width:60mm"><col style="width:31mm"><col style="width:11mm"><col style="width:21.5mm"><col style="width:21.5mm"><col style="width:14mm"></colgroup><thead><tr>
-                        <th>No.</th><th>品號</th><th>品名</th><th>效期</th><th class="pr-c pr-check"><span class="pr-box pr-box-head"></span></th><th>撿貨數量</th><th>訂單數量</th><th>重/箱</th>
-                    </tr></thead><tbody>
+                return `<tbody class="pr-pallet-group">
+                    <tr class="pr-pallet-row"><td colspan="8">
+                        <div class="pr-pallet-title ${over ? "pr-over" : ""}">
+                            <span>棧板 #${p.no}　重量：${fmt(p.weight, 1)}kg　材積：${fmt(p.cubic, 1)}才 (${fmt(p.ratio * 100, 1)}%)${over ? `　超上限 ${fmt(data.cap)} 才` : ""}</span>
+                            <span class="pr-pieces">共 ${p.pieces} 件</span>
+                        </div>
+                    </td></tr>
                     ${p.segments.map((x) => `<tr>
                         <td class="pr-c">${x.serial}</td>
                         <td class="pr-c">${esc(x.code)}</td><td>${esc(x.name)}</td>
@@ -686,9 +692,17 @@
                         <td class="pr-c"><b>${esc(x.pickText)}</b></td>
                         <td class="pr-c">${esc(x.orderText)}</td>
                         <td class="pr-r">${fmt(x.unitWeight, 1)}</td></tr>`).join("")}
-                    </tbody></table>
-                </section>`;
+                </tbody>`;
             }).join("");
+            return `<section class="pr-page">
+                <div class="pr-headline"><span>棧板分板明細</span><span>${esc(orderDisplayName())}</span></div>
+                <h1 class="pr-title">出貨產品標籤</h1>
+                <div class="pr-meta"><span>版本:${ONLINE_VERSION}</span><span>列印日期: ${printDate}</span></div>
+                <div class="pr-total">訂單總計：${data.pallets.length} 板 ， 總重量 ${fmt(totalWeight, 1)} kg ， 總材積 ${fmt(totalCubic, 1)} 才 。</div>
+                <table class="pr"><colgroup><col style="width:11mm"><col style="width:20mm"><col style="width:60mm"><col style="width:31mm"><col style="width:11mm"><col style="width:21.5mm"><col style="width:21.5mm"><col style="width:14mm"></colgroup><thead><tr>
+                    <th>No.</th><th>品號</th><th>品名</th><th>效期</th><th class="pr-c pr-check"><span class="pr-box pr-box-head"></span></th><th>撿貨數量</th><th>訂單數量</th><th>重/箱</th>
+                </tr></thead>${palletGroups}</table>
+            </section>`;
         }
         function buildOriginalReport(data, printDate) {
             let n = 0;
