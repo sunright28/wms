@@ -15,6 +15,18 @@
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <style>
         #print-root { display: none; }
+        .viz-pallet { min-height: 190px; }
+        .viz-items { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; min-height: 132px; }
+        .viz-item { border-radius: 8px; padding: 5px 7px; cursor: grab; touch-action: none; user-select: none;
+            color: #0f172a; font-size: 12px; line-height: 1.25; overflow: hidden; min-width: 72px; min-height: 46px;
+            display: flex; flex-direction: column; justify-content: center; }
+        .viz-item:active { cursor: grabbing; }
+        .viz-item.selected { outline: 3px solid #fbbf24; outline-offset: 1px; }
+        .viz-free { border: 2px dashed #475569; border-radius: 8px; color: #94a3b8; font-size: 12px;
+            display: flex; align-items: center; justify-content: center; min-width: 72px; min-height: 46px; padding: 5px; }
+        .viz-drop-over { outline: 3px solid #34d399; outline-offset: -3px; }
+        .viz-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: .85; border-radius: 8px;
+            padding: 6px 8px; color: #0f172a; font-size: 12px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
         @media print {
             @page { size: A4 portrait; margin: 10mm 10mm 12mm 10mm; }
             body { background: #fff !important; padding: 0 !important; }
@@ -143,6 +155,15 @@
 
         <div id="warnings" class="hidden bg-rose-500/10 border border-rose-500/40 rounded-2xl p-4 text-sm text-rose-200 space-y-1"></div>
         <div id="summary" class="hidden bg-slate-800 p-5 rounded-2xl border border-slate-700/60 text-sm"></div>
+        <div id="visual" class="hidden bg-slate-800 p-5 rounded-2xl border border-slate-700/60 space-y-3">
+            <div class="flex flex-wrap items-center gap-3">
+                <h2 class="text-base font-black text-amber-300">視覺化排板（拖拉調整）</h2>
+                <span class="text-xs text-slate-400">每板區塊固定大小＝每板容積；品項格子大小依材積比例。拖品項到另一板整批移動、不拆品項；也可先點選品項再點目標棧板。超上限標紅但允許。</span>
+                <button id="btn-reset-plan" class="ml-auto bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-black px-4 py-2 rounded-xl cursor-pointer">重置為自動排板</button>
+            </div>
+            <p id="viz-detail" class="text-sm font-bold text-sky-300 min-h-5"></p>
+            <div id="viz-pallets" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+        </div>
         <div id="result" class="space-y-5"></div>
 
         <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700/60 space-y-3">
@@ -166,12 +187,12 @@
 
     <script type="module">
         import { supabase, requireRole, showBanner, showConfirm } from "./auth-guard.js";
-        import { convertItem, allocateLots, planPallets, parseFileName, buildWritePayload, buildReportData, formatExpiryDate, formatPrintDate } from "./pallet-planning.js";
+        import { convertItem, allocateLots, planPallets, parseFileName, buildWritePayload, buildReportData, formatExpiryDate, formatPrintDate, seriesName } from "./pallet-planning.js";
 
         const $ = (id) => document.getElementById(id);
         const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
         const fmt = (n, d = 2) => Number(n || 0).toFixed(d);
-        let profile = null, boxList = [], selectedFile = null, selectedSha256 = null, lastPlan = null, lastLotRows = null, lastItemCount = 0, lastConverted = null;
+        let profile = null, boxList = [], selectedFile = null, selectedSha256 = null, lastPlan = null, lastLotRows = null, lastItemCount = 0, lastConverted = null, lastWarnings = [], lastMeta = null, autoPlanSnapshot = null, vizSelected = null;
 
         function findCol(headers, keys) {
             const norm = headers.map((h) => String(h ?? "").replace(/\s/g, "").toLowerCase());
@@ -329,8 +350,121 @@
                     <b class="text-rose-300">未分板／無產品資料（${plan.notFound.length} 項）</b>
                     ${plan.notFound.map((r) => `<div class="mt-1">${esc(r.item)} ${esc(r.code)} ${esc(r.name)} ${fmt(r.origQty, 0)}${esc(r.originUnit)}</div>`).join("")}
                 </div>` : "");
+            renderVisual(plan);
         }
 
+
+        // 視覺化拖拉調整（2026-12-18）：每板固定區塊、品項依材積比例、整批拖移。
+        const VIZ_COLORS = ["#fbbf24","#38bdf8","#34d399","#f472b6","#a78bfa","#fb923c","#4ade80","#facc15","#60a5fa","#f87171","#2dd4bf","#e879f9"];
+        function vizColor(name) {
+            const key = seriesName(name || "") || (name || "");
+            let h = 0; for (const ch of key) h = (h * 31 + ch.codePointAt(0)) % 997;
+            return VIZ_COLORS[h % VIZ_COLORS.length];
+        }
+        function itemCubic(r) { return (r.shipQty || 0) * (r.unitCubic || 0); }
+        function itemWeight(r) { return (r.shipQty || 0) * (r.unitWeight || 0); }
+        function recalcPlan(plan) {
+            plan.pallets = plan.pallets.filter((p) => p.items.length > 0);
+            plan.pallets.forEach((p, i) => {
+                p.no = i + 1;
+                p.cubic = p.items.reduce((s2, r) => s2 + itemCubic(r), 0);
+                p.weight = p.items.reduce((s2, r) => s2 + itemWeight(r), 0);
+                p.ratio = plan.stdCubic ? p.cubic / plan.stdCubic : 0;
+            });
+        }
+        function moveItem(fromIdx, itemIdx, toIdx) {
+            if (!lastPlan || fromIdx === toIdx) return;
+            const from = lastPlan.pallets[fromIdx], to = lastPlan.pallets[toIdx];
+            if (!from || !to || !from.items[itemIdx]) return;
+            const [moved] = from.items.splice(itemIdx, 1);
+            to.items.push(moved);
+            vizSelected = null;
+            recalcPlan(lastPlan);
+            render(lastPlan, lastLotRows, lastWarnings, lastMeta);
+            $("status").textContent = `已調整：${moved.name} 移到棧板 ${to.no}，共 ${lastPlan.pallets.length} 板，確認後可寫入資料庫`;
+        }
+        function renderVisual(plan) {
+            const box = $("visual");
+            if (!plan || !plan.pallets.length) { box.classList.add("hidden"); return; }
+            box.classList.remove("hidden");
+            const std = plan.stdCubic || 55;
+            $("viz-pallets").innerHTML = plan.pallets.map((p, pi) => {
+                const over = p.cubic > plan.cap;
+                const free = Math.max(0, std - p.cubic);
+                const blocks = p.items.map((r, ii) => {
+                    const c = itemCubic(r);
+                    const w = Math.max(16, Math.min(100, c / std * 100));
+                    const sel = vizSelected && vizSelected.pi === pi && vizSelected.ii === ii;
+                    return `<div class="viz-item ${sel ? "selected" : ""}" data-viz-item="${pi}:${ii}" title="${esc(r.code)} ${esc(r.name)}｜${esc(r.pickText)}｜材積 ${fmt(c)} 才｜重量 ${fmt(itemWeight(r),1)} kg"
+                        style="background:${vizColor(r.name)};flex:1 1 calc(${w}% - 4px);max-width:100%">
+                        <b class="truncate">${esc(r.name)}</b><span>${fmt(c)} 才・${esc(r.pickText)}</span></div>`;
+                }).join("");
+                const freeBlock = free > 0.05 ? `<div class="viz-free" style="flex:1 1 calc(${Math.max(14, free / std * 100)}% - 4px)">空 ${fmt(free)} 才</div>` : "";
+                return `<div class="viz-pallet rounded-2xl border ${over ? "border-rose-500/70" : "border-slate-600"} bg-slate-900/60 p-3" data-viz-pallet="${pi}">
+                    <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm mb-2">
+                        <b class="text-amber-300">棧板 ${p.no}（${esc(p.kind)}）</b>
+                        <span>${p.items.length} 項</span>
+                        <span class="${over ? "text-rose-300 font-black" : ""}">材積 ${fmt(p.cubic)} / ${fmt(std,0)} 才（${fmt(p.ratio*100,1)}%）${over ? ` 超上限 ${fmt(plan.cap)} 才` : ""}</span>
+                        <span>重量 ${fmt(p.weight,1)} kg</span>
+                    </div>
+                    <div class="viz-items">${blocks}${freeBlock}</div>
+                </div>`;
+            }).join("");
+            bindVizDrag();
+        }
+        function bindVizDrag() {
+            document.querySelectorAll("[data-viz-item]").forEach((el) => {
+                el.addEventListener("pointerdown", (ev) => {
+                    ev.preventDefault();
+                    const [pi, ii] = el.dataset.vizItem.split(":").map(Number);
+                    const r = lastPlan.pallets[pi].items[ii];
+                    $("viz-detail").textContent = `已選：${r.code} ${r.name}｜${r.pickText}｜材積 ${fmt(itemCubic(r))} 才｜重量 ${fmt(itemWeight(r),1)} kg（拖到另一板，或點目標棧板）`;
+                    const startX = ev.clientX, startY = ev.clientY;
+                    let dragging = false, ghost = null, overEl = null;
+                    const move = (e2) => {
+                        if (!dragging && Math.hypot(e2.clientX - startX, e2.clientY - startY) > 8) {
+                            dragging = true;
+                            ghost = document.createElement("div");
+                            ghost.className = "viz-ghost";
+                            ghost.style.background = vizColor(r.name);
+                            ghost.textContent = `${r.name} ${fmt(itemCubic(r))}才`;
+                            document.body.appendChild(ghost);
+                        }
+                        if (!dragging) return;
+                        ghost.style.left = (e2.clientX + 10) + "px";
+                        ghost.style.top = (e2.clientY + 10) + "px";
+                        const under = document.elementFromPoint(e2.clientX, e2.clientY);
+                        const palletEl = under && under.closest ? under.closest("[data-viz-pallet]") : null;
+                        if (overEl && overEl !== palletEl) overEl.classList.remove("viz-drop-over");
+                        overEl = palletEl;
+                        if (overEl) overEl.classList.add("viz-drop-over");
+                    };
+                    const up = (e2) => {
+                        document.removeEventListener("pointermove", move);
+                        document.removeEventListener("pointerup", up);
+                        if (ghost) ghost.remove();
+                        if (overEl) overEl.classList.remove("viz-drop-over");
+                        if (dragging) {
+                            const under = document.elementFromPoint(e2.clientX, e2.clientY);
+                            const palletEl = under && under.closest ? under.closest("[data-viz-pallet]") : null;
+                            if (palletEl) moveItem(pi, ii, Number(palletEl.dataset.vizPallet));
+                        } else {
+                            vizSelected = (vizSelected && vizSelected.pi === pi && vizSelected.ii === ii) ? null : { pi, ii };
+                            renderVisual(lastPlan);
+                        }
+                    };
+                    document.addEventListener("pointermove", move);
+                    document.addEventListener("pointerup", up);
+                });
+            });
+            document.querySelectorAll("[data-viz-pallet]").forEach((el) => {
+                el.addEventListener("click", (ev) => {
+                    if (!vizSelected) return;
+                    if (ev.target.closest("[data-viz-item]")) return;
+                    moveItem(vizSelected.pi, vizSelected.ii, Number(el.dataset.vizPallet));
+                });
+            });
+        }
 
         // 排板前預查（2026-12-17）：選檔解析出廠商/日期後先查 orders 是否已排過。
         let precheckSeq = 0, precheckTimer = null;
@@ -447,7 +581,7 @@
                     vendor: $("vendor").value.trim(), shipDate: $("ship-date").value.trim(),
                     itemCount: orders.length, hasBarcode,
                 });
-                lastPlan = plan; lastLotRows = lotRows; lastItemCount = orders.length; lastConverted = converted;
+                lastPlan = plan; lastLotRows = lotRows; lastItemCount = orders.length; lastConverted = converted; lastWarnings = warnings; lastMeta = { vendor: $("vendor").value.trim(), shipDate: $("ship-date").value.trim(), itemCount: orders.length, hasBarcode }; autoPlanSnapshot = structuredClone(plan); vizSelected = null;
                 $("print-controls").classList.remove("hidden");
                 $("btn-write").classList.remove("hidden");
                 $("btn-write").disabled = false;
@@ -489,7 +623,7 @@
                 if (vendor) $("vendor").value = vendor;
                 if (shipDate) $("ship-date").value = shipDate;
                 $("btn-plan").disabled = false;
-                lastPlan = null; lastLotRows = null; lastConverted = null;
+                lastPlan = null; lastLotRows = null; lastConverted = null; autoPlanSnapshot = null; vizSelected = null; $("visual").classList.add("hidden");
                 $("print-controls").classList.add("hidden");
                 $("btn-write").classList.add("hidden");
                 $("btn-write").disabled = true;
@@ -741,6 +875,13 @@
             $("precheck").addEventListener("click", (e) => {
                 const btn = e.target.closest("[data-src-path]");
                 if (btn) downloadSourceFile(btn.dataset.srcPath, btn.dataset.srcName);
+            });
+            $("btn-reset-plan").addEventListener("click", () => {
+                if (!autoPlanSnapshot) return;
+                lastPlan = structuredClone(autoPlanSnapshot);
+                vizSelected = null;
+                render(lastPlan, lastLotRows, lastWarnings, lastMeta);
+                $("status").textContent = `已重置為自動排板：${lastPlan.pallets.length} 板`;
             });
             document.querySelectorAll("[data-print]").forEach((btn) => {
                 btn.addEventListener("click", () => printReport(btn.dataset.print));

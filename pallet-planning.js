@@ -307,7 +307,7 @@ export function planPallets(converted, params = {}) {
     p.ratio = stdCubic ? p.cubic / stdCubic : 0;
   }
   merged.sort((a, b) => a.no - b.no);
-  return { pallets: merged, notFound, totalLooseCubic: totalLoose, looseNeeded, cap };
+  return { pallets: merged, notFound, totalLooseCubic: totalLoose, looseNeeded, cap, stdCubic };
 }
 
 // ── 第二期正式寫入 payload 組裝 ──────────────────────────────
