@@ -59,6 +59,11 @@
         .pr-measure .pr-pallet-title { display: flex; justify-content: space-between;
             align-items: center; font-size: 14pt; font-weight: 900; }
         .pr-measure .pr-pallet-title .pr-pieces { font-size: 16pt; }
+        /* 斑馬紋：資料列每隔一列淺灰底（JS 依品項序加 pr-alt，對點主列+效期列同組同色） */
+        .pr-measure table.pr tr.pr-alt td { background: #eeeeee; }
+        .pr-measure table.pr tr.pr-sub td { background: #f7f7f7; }
+        .pr-measure table.pr tr.pr-sub.pr-alt td { background: #e0e0e0; }
+        .pr-measure table.pr tr.pr-notfound td { background: #96f0f0; }
         @media print {
             /* 手動分頁：頁首頁碼為每份報表獨立計數、頁尾中間為全部合計，
                @page margin boxes 的 counter 無法分開計，故改由 JS 量測分頁後
@@ -130,7 +135,13 @@
             .pr-box-head::after { content: "✓"; position: absolute; left: 0; top: 50%;
                 width: 100%; transform: translateY(-54%); text-align: center;
                 font-size: 6.5mm; line-height: 1; font-weight: 900; }
+            /* 底色強制列印：即使未勾選「背景圖形」也盡量印出表頭/棧板列/斑馬紋底色 */
+            .pr-manual-page, .pr-manual-page * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            /* 斑馬紋：資料列每隔一列淺灰底，表頭/棧板列不變；
+               對點主列+效期列同組同色，效期列再深一階區分層級；未分板列維持青色 */
+            table.pr tr.pr-alt td { background: #eeeeee; }
             .pr-sub td { background: #f7f7f7; }
+            table.pr tr.pr-sub.pr-alt td { background: #e0e0e0; }
             .pr-notfound td { background: #96f0f0; }
             .pr-blue { color: #00c; font-weight: 700; }
             /* 舊固定頁尾已由 @page margin boxes 取代，隱藏避免重疊（reportFooter 產生的 div 不再顯示） */
@@ -753,7 +764,7 @@
                     </td></tr>
                     ${headerRow}
                 </thead><tbody>
-                    ${p.segments.map((x) => `<tr>
+                    ${p.segments.map((x, i) => `<tr${i % 2 ? ' class="pr-alt"' : ""}>
                         <td class="pr-c">${x.serial}</td>
                         <td class="pr-c pr-code">${esc(x.code)}</td><td class="pr-name">${esc(x.name)}</td>
                         <td class="pr-c pr-exp">${esc(formatExpiryDate(x.expiry, fmtExp))}</td>
@@ -792,7 +803,7 @@
                         <td class="pr-c pr-blue">無產品資料</td>
                         <td class="pr-c pr-qty"><b>${fmt(r.origQty, 0)}${esc(r.originUnit)}</b></td></tr>`;
                 }
-                return `<tr>
+                return `<tr${n % 2 === 0 ? ' class="pr-alt"' : ""}>
                     <td class="pr-c"><b><u>${esc(pallets.join(", "))}</u></b></td><td class="pr-c">${n}</td>
                     <td class="pr-c pr-code">${esc(r.code)}</td>
                     <td class="pr-name">${esc(r.name)}</td><td class="pr-c pr-check"><span class="pr-box"></span></td>
@@ -822,13 +833,13 @@
                 }
                 return p.items.map((r) => {
                     n++;
-                    const subs = (segByItem.get(r.code + "|" + r.item) || []).map((x) => `<tr class="pr-sub">
+                    const subs = (segByItem.get(r.code + "|" + r.item) || []).map((x) => `<tr class="pr-sub${n % 2 === 0 ? " pr-alt" : ""}">
                         <td></td><td></td><td></td>
                         <td class="pr-name">　└▶ 效期：${esc(formatExpiryDate(x.expiry, fmtExp))}</td>
                         <td class="pr-c pr-check"><span class="pr-box"></span></td>
                         <td class="pr-c pr-qty"><b>${esc(x.pickText)}</b></td>
                         <td class="pr-c pr-qty"><b>${esc(x.orderText)}</b></td></tr>`).join("");
-                    return `<tr>
+                    return `<tr${n % 2 === 0 ? ' class="pr-alt"' : ""}>
                         <td class="pr-c"><b><u>${p.no}</u></b></td><td class="pr-c">${n}</td>
                         <td class="pr-c pr-code">${esc(r.code)}</td>
                         <td class="pr-name">${esc(r.name)}</td><td class="pr-c pr-check"></td>
