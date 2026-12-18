@@ -186,6 +186,22 @@ export function seriesName(name) {
   return "ZZZ_NONE";
 }
 
+// 每板品項依每箱重量（重/箱）由大到小排序：重的放下方、先撿重箱。
+// 同重維持原序（stable，明確帶索引不依賴引擎排序穩定性）。
+export function cartonWeight(r) {
+  return Number(r?.weightPerCarton ?? r?.unitWeight) || 0;
+}
+export function sortItemsByCartonWeight(items) {
+  return (items || [])
+    .map((r, i) => [r, i])
+    .sort((a, b) => (cartonWeight(b[0]) - cartonWeight(a[0])) || (a[1] - b[1]))
+    .map(([r]) => r);
+}
+export function sortPlanByCartonWeight(plan) {
+  for (const p of plan?.pallets || []) p.items = sortItemsByCartonWeight(p.items);
+  return plan;
+}
+
 // 排板分配（ExecutePalletLogic）
 // params: {stdCubic=55, fullOverloadPct=5, looseOverloadPct=5}
 export function planPallets(converted, params = {}) {
@@ -302,6 +318,7 @@ export function planPallets(converted, params = {}) {
   }
 
   for (const p of merged) {
+    p.items = sortItemsByCartonWeight(p.items);
     p.cubic = p.items.reduce((s, r) => s + r.shipQty * r.unitCubic, 0);
     p.weight = p.items.reduce((s, r) => s + r.shipQty * r.unitWeight, 0);
     p.ratio = stdCubic ? p.cubic / stdCubic : 0;
@@ -402,7 +419,7 @@ export function buildWritePayload({ vendor, mmdd, shipDateIso, plan, lotRows }) 
   for (const p of plan.pallets) {
     const items = [];
     let serial = 1;
-    for (const r of p.items) {
+    for (const r of sortItemsByCartonWeight(p.items)) {
       const ratio = r.shipQtyFull > 0 ? r.shipQty / r.shipQtyFull : 1;
       let segmentPacks = (Number(r.totalPacks) || 0) * ratio;
       const queue = lotQueues.get(r.code + "|" + r.item) || [];
@@ -483,7 +500,8 @@ export function buildReportData({ plan, lotRows, converted }) {
   const pallets = plan.pallets.map((p) => {
     const segments = [];
     let serial = 1;
-    for (const r of p.items) {
+    const sortedItems = sortItemsByCartonWeight(p.items);
+    for (const r of sortedItems) {
       const ratio = r.shipQtyFull > 0 ? r.shipQty / r.shipQtyFull : 1;
       let segmentPacks = (Number(r.totalPacks) || 0) * ratio;
       const queue = lotQueues.get(r.code + "|" + r.item) || [];
@@ -512,7 +530,7 @@ export function buildReportData({ plan, lotRows, converted }) {
     }
     return {
       no: p.no, kind: p.kind, cubic: p.cubic, weight: p.weight, ratio: p.ratio,
-      items: p.items, segments,
+      items: sortedItems, segments,
       pieces: segments.reduce((s, x) => s + x.pieces, 0),
     };
   });

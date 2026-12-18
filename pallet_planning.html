@@ -271,7 +271,7 @@
 
     <script type="module">
         import { supabase, requireRole, showBanner, showConfirm } from "./auth-guard.js";
-        import { convertItem, allocateLots, planPallets, parseFileName, buildWritePayload, buildReportData, formatExpiryDate, formatPrintDate, seriesName } from "./pallet-planning.js";
+        import { convertItem, allocateLots, planPallets, parseFileName, buildWritePayload, buildReportData, formatExpiryDate, formatPrintDate, seriesName, sortItemsByCartonWeight, cartonWeight } from "./pallet-planning.js";
 
         const $ = (id) => document.getElementById(id);
         const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -451,6 +451,7 @@
             plan.pallets = plan.pallets.filter((p) => p.items.length > 0);
             plan.pallets.forEach((p, i) => {
                 p.no = i + 1;
+                p.items = sortItemsByCartonWeight(p.items);
                 p.cubic = p.items.reduce((s2, r) => s2 + itemCubic(r), 0);
                 p.weight = p.items.reduce((s2, r) => s2 + itemWeight(r), 0);
                 p.ratio = plan.stdCubic ? p.cubic / plan.stdCubic : 0;
@@ -772,7 +773,15 @@
         }
         function buildOriginalReport(data, printDate) {
             let n = 0;
-            const rows = (lastConverted || []).map((r) => {
+            const sortedConverted = (lastConverted || [])
+                .map((r, i) => [r, i])
+                .sort((a, b) => {
+                    const pa = (data.palletOf.get(a[0].code + "|" + a[0].item) || [])[0] ?? Infinity;
+                    const pb = (data.palletOf.get(b[0].code + "|" + b[0].item) || [])[0] ?? Infinity;
+                    return (pa - pb) || (cartonWeight(b[0]) - cartonWeight(a[0])) || (a[1] - b[1]);
+                })
+                .map(([r]) => r);
+            const rows = sortedConverted.map((r) => {
                 n++;
                 const pallets = data.palletOf.get(r.code + "|" + r.item) || [];
                 if (r.status !== "OK") {
