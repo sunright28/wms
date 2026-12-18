@@ -151,7 +151,7 @@
             document.getElementById("user-display").innerText =
                 `${profile.display_name || CURRENT_USER_NAME} (${profile.role})`;
             await listFiles("pallet", "pallet-list");
-            if (String(profile.username || "").trim().toLowerCase() === "hung") {
+            if (["hung", "120404"].includes(String(profile.username || "").trim().toLowerCase())) {
                 document.getElementById("admin-upload").classList.remove("hidden");
                 const fileInput = document.getElementById("upload-file");
                 const dropZone = document.getElementById("upload-drop");
