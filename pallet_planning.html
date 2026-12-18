@@ -194,16 +194,20 @@
         </div>
 
         <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700/60 shadow-xl space-y-4">
-            <label id="drop" for="order-file" class="block w-full border-2 border-dashed border-amber-400/70 hover:border-amber-300 bg-amber-500/10 hover:bg-amber-500/20 rounded-2xl py-8 px-4 text-center cursor-pointer">
+            <!-- 版面：拖檔框半寬 | 五個資訊欄 | 排板預覽按鈕；窄螢幕自動堆疊 -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            <div class="lg:col-span-6 flex">
+            <label id="drop" for="order-file" class="flex w-full flex-col items-center justify-center border-2 border-dashed border-amber-400/70 hover:border-amber-300 bg-amber-500/10 hover:bg-amber-500/20 rounded-2xl py-8 px-4 text-center cursor-pointer">
                 <i class="fa-solid fa-file-excel text-4xl text-amber-400 block mb-2"></i>
                 <span class="block text-xl font-black text-amber-300">點此選擇訂單檔案</span>
                 <span class="block text-sm text-slate-300 mt-1">或把訂單 .xls / .xlsx 拖放到這裡（工作表1 訂單、工作表2 效期）</span>
                 <span id="selected" class="block text-base font-bold text-emerald-300 mt-3 break-all">尚未選擇檔案</span>
             </label>
+            </div>
             <input id="order-file" type="file" accept=".xls,.xlsx" class="hidden">
 
-            <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
-                <label class="block">出貨廠商
+            <div class="lg:col-span-4 grid grid-cols-2 gap-3 text-sm content-start">
+                <label class="block col-span-2">出貨廠商
                     <input id="vendor" type="text" class="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
                 </label>
                 <label class="block">出貨日期（MMDD）
@@ -219,11 +223,30 @@
                     <input id="p-warn" type="number" value="30" min="0" step="1" class="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
                 </label>
             </div>
+            <div class="lg:col-span-2 flex">
+                <button id="btn-plan" class="w-full min-h-16 bg-amber-500 hover:bg-amber-400 text-slate-900 text-lg font-black px-3 py-3.5 rounded-xl cursor-pointer disabled:opacity-40" disabled>開始排板預覽</button>
+            </div>
+            </div>
             <div id="precheck" class="hidden rounded-2xl border px-4 py-3 text-base font-bold"></div>
-            <button id="btn-plan" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-900 text-lg font-black py-3.5 rounded-xl cursor-pointer disabled:opacity-40" disabled>開始排板預覽</button>
-            <button id="btn-write" class="hidden w-full bg-emerald-500 hover:bg-emerald-400 text-slate-900 text-lg font-black py-3.5 rounded-xl cursor-pointer disabled:opacity-40" disabled>寫入資料庫</button>
+            <p id="status" class="text-sm text-slate-300 font-mono"></p>
+        </div>
+
+        <div id="warnings" class="hidden bg-rose-500/10 border border-rose-500/40 rounded-2xl p-4 text-sm text-rose-200 space-y-1"></div>
+        <div id="summary" class="hidden bg-slate-800 p-5 rounded-2xl border border-slate-700/60 text-sm"></div>
+        <div id="visual" class="hidden bg-slate-800 p-5 rounded-2xl border border-slate-700/60 space-y-3">
+            <div class="flex flex-wrap items-center gap-3">
+                <h2 class="text-base font-black text-amber-300">視覺化排板（拖拉調整）</h2>
+                <span class="text-xs text-slate-400">每板區塊固定大小＝每板容積；品項格子大小依材積比例。拖品項到另一板整批移動、不拆品項；也可先點選品項再點目標棧板。超上限標紅但允許。</span>
+                <span class="ml-auto flex flex-wrap gap-3"><button id="btn-write" class="hidden bg-emerald-500 hover:bg-emerald-400 text-slate-900 text-base font-black px-6 py-2.5 rounded-xl cursor-pointer disabled:opacity-40" disabled>寫入資料庫</button>
+                <button id="btn-reset-plan" class="bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-black px-4 py-2 rounded-xl cursor-pointer">重置為自動排板</button></span>
+            </div>
             <p id="write-note" class="hidden text-sm font-bold"></p>
-            <div id="print-controls" class="hidden space-y-3">
+            <p id="write-result" class="hidden text-sm"></p>
+            <p id="viz-detail" class="text-sm font-bold text-sky-300 min-h-5"></p>
+            <div id="viz-pallets" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+        </div>
+            <!-- 日期格式+報表選擇+列印按鈕：視覺化排板區塊下方 -->
+        <div id="print-controls" class="hidden bg-slate-800 p-5 rounded-2xl border border-slate-700/60 shadow-xl space-y-3">
                 <div class="flex flex-wrap items-center gap-3 text-sm">
                     <span class="font-bold text-slate-300">效期日期格式</span>
                     <label class="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 cursor-pointer text-base font-bold">
@@ -249,21 +272,6 @@
                 </div>
                 <p class="text-xs text-slate-400">列印視窗可選印表機或「另存為 PDF」；寫入前後皆可列印。</p>
             </div>
-            <p id="status" class="text-sm text-slate-300 font-mono"></p>
-            <p id="write-result" class="hidden text-sm"></p>
-        </div>
-
-        <div id="warnings" class="hidden bg-rose-500/10 border border-rose-500/40 rounded-2xl p-4 text-sm text-rose-200 space-y-1"></div>
-        <div id="summary" class="hidden bg-slate-800 p-5 rounded-2xl border border-slate-700/60 text-sm"></div>
-        <div id="visual" class="hidden bg-slate-800 p-5 rounded-2xl border border-slate-700/60 space-y-3">
-            <div class="flex flex-wrap items-center gap-3">
-                <h2 class="text-base font-black text-amber-300">視覺化排板（拖拉調整）</h2>
-                <span class="text-xs text-slate-400">每板區塊固定大小＝每板容積；品項格子大小依材積比例。拖品項到另一板整批移動、不拆品項；也可先點選品項再點目標棧板。超上限標紅但允許。</span>
-                <button id="btn-reset-plan" class="ml-auto bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-black px-4 py-2 rounded-xl cursor-pointer">重置為自動排板</button>
-            </div>
-            <p id="viz-detail" class="text-sm font-bold text-sky-300 min-h-5"></p>
-            <div id="viz-pallets" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
-        </div>
         <div id="result" class="space-y-5"></div>
 
         <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700/60 space-y-3">
