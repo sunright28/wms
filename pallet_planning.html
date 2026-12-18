@@ -214,11 +214,18 @@
                     </label>
                     <span class="text-xs text-slate-400">只影響效期，列印日期固定 yyyy/mm/dd</span>
                 </div>
-                <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    <button data-print="label" class="bg-sky-500 hover:bg-sky-400 text-slate-900 text-base font-black py-3 rounded-xl cursor-pointer">列印棧板標籤</button>
-                    <button data-print="original" class="bg-sky-500 hover:bg-sky-400 text-slate-900 text-base font-black py-3 rounded-xl cursor-pointer">列印原始訂單</button>
-                    <button data-print="check" class="bg-sky-500 hover:bg-sky-400 text-slate-900 text-base font-black py-3 rounded-xl cursor-pointer">列印棧板對點</button>
-                    <button data-print="all" class="bg-indigo-400 hover:bg-indigo-300 text-slate-900 text-base font-black py-3 rounded-xl cursor-pointer">三種全部列印</button>
+                <div class="flex flex-wrap items-center gap-3">
+                    <span class="font-bold text-slate-300">列印報表（可多選）</span>
+                    <label class="flex items-center gap-2.5 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 cursor-pointer text-base font-bold">
+                        <input type="checkbox" data-print-select="label" checked class="w-7 h-7 shrink-0 cursor-pointer"> 棧板分板明細
+                    </label>
+                    <label class="flex items-center gap-2.5 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 cursor-pointer text-base font-bold">
+                        <input type="checkbox" data-print-select="original" checked class="w-7 h-7 shrink-0 cursor-pointer"> 原始訂單明細
+                    </label>
+                    <label class="flex items-center gap-2.5 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 cursor-pointer text-base font-bold">
+                        <input type="checkbox" data-print-select="check" checked class="w-7 h-7 shrink-0 cursor-pointer"> 棧板對點明細
+                    </label>
+                    <button id="btn-print" class="bg-sky-500 hover:bg-sky-400 text-slate-900 text-base font-black px-8 py-3 rounded-xl cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">列印</button>
                 </div>
                 <p class="text-xs text-slate-400">列印視窗可選印表機或「另存為 PDF」；寫入前後皆可列印。</p>
             </div>
@@ -953,8 +960,9 @@
             pages.push(cur);
             return pages;
         }
-        function printReport(kind) {
+        function printReport(kinds) {
             if (!lastPlan) { showBanner("請先完成排板預覽", "error"); return; }
+            if (!kinds.length) { showBanner("請至少勾選一種報表", "error"); return; }
             const data = buildReportData({ plan: lastPlan, lotRows: lastLotRows, converted: lastConverted });
             const now = new Date();
             const printDate = formatPrintDate(now);
@@ -962,7 +970,7 @@
                 ["label", "棧板分板明細", buildLabelReport],
                 ["original", "原始訂單明細", buildOriginalReport],
                 ["check", "棧板對點明細", buildCheckReport],
-            ].filter(([k]) => kind === "all" || kind === k);
+            ].filter(([k]) => kinds.includes(k));
             const paged = reportDefs.map(([k, name, build]) => ({
                 name,
                 pages: paginateReport(build(data, printDate), k),
@@ -983,8 +991,8 @@
                 label: "棧板標籤",
                 original: "原始訂單",
                 check: "棧板對點",
-                all: "排板報表全部",
             };
+            const fileReportName = kinds.length === 1 ? reportNames[kinds[0]] : "排板報表全部";
             const safeFilePart = (value, fallback) => {
                 const cleaned = String(value || "")
                     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
@@ -1003,7 +1011,7 @@
                 titleRestored = true;
                 document.title = originalTitle;
             };
-            document.title = `${vendor}_${mmdd}_${reportNames[kind] || reportNames.all}_${stamp}`;
+            document.title = `${vendor}_${mmdd}_${fileReportName}_${stamp}`;
             window.addEventListener("afterprint", restoreTitle, { once: true });
             try {
                 window.print();
@@ -1129,8 +1137,14 @@
                 render(lastPlan, lastLotRows, lastWarnings, lastMeta);
                 $("status").textContent = `已重置為自動排板：${lastPlan.pallets.length} 板`;
             });
-            document.querySelectorAll("[data-print]").forEach((btn) => {
-                btn.addEventListener("click", () => printReport(btn.dataset.print));
+            const printSelects = [...document.querySelectorAll("[data-print-select]")];
+            const updatePrintButton = () => {
+                $("btn-print").disabled = !printSelects.some((cb) => cb.checked);
+            };
+            printSelects.forEach((cb) => cb.addEventListener("change", updatePrintButton));
+            updatePrintButton();
+            $("btn-print").addEventListener("click", () => {
+                printReport(printSelects.filter((cb) => cb.checked).map((cb) => cb.dataset.printSelect));
             });
             $("box-add").addEventListener("click", async () => {
                 const keyword = $("box-keyword").value.trim();
