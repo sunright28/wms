@@ -46,7 +46,7 @@
             padding: 1.1mm 1.4mm; overflow-wrap: anywhere; }
         .pr-measure table.pr td.pr-c, .pr-measure table.pr td.pr-r { white-space: nowrap; }
         .pr-measure table.pr td.pr-name { letter-spacing: -1.2px; }
-        .pr-measure table.pr td.pr-code, .pr-measure table.pr td.pr-exp { letter-spacing: -0.8px; padding-left: 0.5mm; padding-right: 0.5mm; }
+        .pr-measure table.pr td.pr-code, .pr-measure table.pr td.pr-exp, .pr-measure table.pr td.pr-qty { letter-spacing: -0.8px; padding-left: 0.5mm; padding-right: 0.5mm; }
         .pr-measure table.pr th { background: #f0f0f0; text-align: center; font-size: 14pt;
             font-weight: 900; white-space: nowrap; padding: 1.1mm 0.5mm; }
         .pr-measure .pr-c { text-align: center; } .pr-measure .pr-r { text-align: right; }
@@ -118,7 +118,7 @@
             table.pr th, table.pr td { border: 1px solid #666; padding: 1.1mm 1.4mm; overflow-wrap: anywhere; }
             table.pr td.pr-c, table.pr td.pr-r { white-space: nowrap; }
             table.pr td.pr-name { letter-spacing: -1.2px; }
-            table.pr td.pr-code, table.pr td.pr-exp { letter-spacing: -0.8px; padding-left: 0.5mm; padding-right: 0.5mm; }
+            table.pr td.pr-code, table.pr td.pr-exp, table.pr td.pr-qty { letter-spacing: -0.8px; padding-left: 0.5mm; padding-right: 0.5mm; }
             table.pr th { background: #f0f0f0; text-align: center; font-size: 14pt; font-weight: 900; white-space: nowrap; padding: 1.1mm 0.5mm; }
             table.pr thead { display: table-header-group; }
             table.pr tr { page-break-inside: avoid; }
@@ -757,8 +757,8 @@
                         <td class="pr-c pr-code">${esc(x.code)}</td><td class="pr-name">${esc(x.name)}</td>
                         <td class="pr-c pr-exp">${esc(formatExpiryDate(x.expiry, fmtExp))}</td>
                         <td class="pr-c pr-check"><span class="pr-box"></span></td>
-                        <td class="pr-c"><b>${esc(x.pickText)}</b></td>
-                        <td class="pr-c">${esc(x.orderText)}</td>
+                        <td class="pr-c pr-qty"><b>${esc(x.pickText)}</b></td>
+                        <td class="pr-c pr-qty">${esc(x.orderText)}</td>
                         <td class="pr-r">${fmt(x.unitWeight, 1)}</td></tr>`).join("")}
                 </tbody></table>`;
             }).join("");
@@ -781,14 +781,14 @@
                         <td class="pr-c pr-code">${esc(r.code)}</td>
                         <td class="pr-name">${esc(r.name)}</td><td class="pr-c pr-check"><span class="pr-box"></span></td>
                         <td class="pr-c pr-blue">無產品資料</td>
-                        <td class="pr-c"><b>${fmt(r.origQty, 0)}${esc(r.originUnit)}</b></td></tr>`;
+                        <td class="pr-c pr-qty"><b>${fmt(r.origQty, 0)}${esc(r.originUnit)}</b></td></tr>`;
                 }
                 return `<tr>
                     <td class="pr-c"><b><u>${esc(pallets.join(", "))}</u></b></td><td class="pr-c">${n}</td>
                     <td class="pr-c pr-code">${esc(r.code)}</td>
                     <td class="pr-name">${esc(r.name)}</td><td class="pr-c pr-check"><span class="pr-box"></span></td>
-                    <td class="pr-c"><b>${esc(r.pickText)}</b></td>
-                    <td class="pr-c"><b>${fmt(r.origQty, 0)}${esc(r.originUnit)}</b></td></tr>`;
+                    <td class="pr-c pr-qty"><b>${esc(r.pickText)}</b></td>
+                    <td class="pr-c pr-qty"><b>${fmt(r.origQty, 0)}${esc(r.originUnit)}</b></td></tr>`;
             }).join("");
             return `<section class="pr-page pr-page-original" data-report-name="原始訂單明細" data-order-name="${esc(orderDisplayName())}" data-print-date="列印日期: ${printDate}">
                 <div class="pr-headline"><span>原始訂單明細</span><span>${esc(orderDisplayName())}</span></div>
@@ -817,8 +817,8 @@
                         <td></td><td></td><td></td>
                         <td class="pr-name">　└▶ 效期：${esc(formatExpiryDate(x.expiry, fmtExp))}</td>
                         <td class="pr-c pr-check"><span class="pr-box"></span></td>
-                        <td class="pr-c"><b>${esc(x.pickText)}</b></td>
-                        <td class="pr-c"><b>${esc(x.orderText)}</b></td></tr>`).join("");
+                        <td class="pr-c pr-qty"><b>${esc(x.pickText)}</b></td>
+                        <td class="pr-c pr-qty"><b>${esc(x.orderText)}</b></td></tr>`).join("");
                     return `<tr>
                         <td class="pr-c"><b><u>${p.no}</u></b></td><td class="pr-c">${n}</td>
                         <td class="pr-c pr-code">${esc(r.code)}</td>
