@@ -45,6 +45,7 @@
         .pr-measure table.pr th, .pr-measure table.pr td { border: 1px solid #666;
             padding: 1.1mm 1.4mm; overflow-wrap: anywhere; }
         .pr-measure table.pr td.pr-c, .pr-measure table.pr td.pr-r { white-space: nowrap; }
+        .pr-measure table.pr td.pr-name { letter-spacing: -0.8px; }
         .pr-measure table.pr th { background: #f0f0f0; text-align: center; font-size: 14pt;
             font-weight: 900; white-space: nowrap; padding: 1.1mm 0.5mm; }
         .pr-measure .pr-c { text-align: center; } .pr-measure .pr-r { text-align: right; }
@@ -115,6 +116,7 @@
             table.pr { width: 100%; border-collapse: collapse; font-size: 14pt; line-height: 1.3; table-layout: fixed; }
             table.pr th, table.pr td { border: 1px solid #666; padding: 1.1mm 1.4mm; overflow-wrap: anywhere; }
             table.pr td.pr-c, table.pr td.pr-r { white-space: nowrap; }
+            table.pr td.pr-name { letter-spacing: -0.8px; }
             table.pr th { background: #f0f0f0; text-align: center; font-size: 14pt; font-weight: 900; white-space: nowrap; padding: 1.1mm 0.5mm; }
             table.pr thead { display: table-header-group; }
             table.pr tr { page-break-inside: avoid; }
@@ -750,7 +752,7 @@
                 </thead><tbody>
                     ${p.segments.map((x) => `<tr>
                         <td class="pr-c">${x.serial}</td>
-                        <td class="pr-c">${esc(x.code)}</td><td>${esc(x.name)}</td>
+                        <td class="pr-c">${esc(x.code)}</td><td class="pr-name">${esc(x.name)}</td>
                         <td class="pr-c">${esc(formatExpiryDate(x.expiry, fmtExp))}</td>
                         <td class="pr-c pr-check"><span class="pr-box"></span></td>
                         <td class="pr-c"><b>${esc(x.pickText)}</b></td>
@@ -775,14 +777,14 @@
                     return `<tr class="pr-notfound">
                         <td class="pr-c pr-blue">未排板</td><td class="pr-c">${n}</td>
                         <td class="pr-c">${esc(r.code)}</td>
-                        <td>${esc(r.name)}</td><td class="pr-c pr-check"><span class="pr-box"></span></td>
+                        <td class="pr-name">${esc(r.name)}</td><td class="pr-c pr-check"><span class="pr-box"></span></td>
                         <td class="pr-c pr-blue">無產品資料</td>
                         <td class="pr-c"><b>${fmt(r.origQty, 0)}${esc(r.originUnit)}</b></td></tr>`;
                 }
                 return `<tr>
                     <td class="pr-c"><b><u>${esc(pallets.join(", "))}</u></b></td><td class="pr-c">${n}</td>
                     <td class="pr-c">${esc(r.code)}</td>
-                    <td>${esc(r.name)}</td><td class="pr-c pr-check"><span class="pr-box"></span></td>
+                    <td class="pr-name">${esc(r.name)}</td><td class="pr-c pr-check"><span class="pr-box"></span></td>
                     <td class="pr-c"><b>${esc(r.pickText)}</b></td>
                     <td class="pr-c"><b>${fmt(r.origQty, 0)}${esc(r.originUnit)}</b></td></tr>`;
             }).join("");
@@ -811,14 +813,14 @@
                     n++;
                     const subs = (segByItem.get(r.code + "|" + r.item) || []).map((x) => `<tr class="pr-sub">
                         <td></td><td></td><td></td>
-                        <td>　└▶ 效期：${esc(formatExpiryDate(x.expiry, fmtExp))}</td>
+                        <td class="pr-name">　└▶ 效期：${esc(formatExpiryDate(x.expiry, fmtExp))}</td>
                         <td class="pr-c pr-check"><span class="pr-box"></span></td>
                         <td class="pr-c"><b>${esc(x.pickText)}</b></td>
                         <td class="pr-c"><b>${esc(x.orderText)}</b></td></tr>`).join("");
                     return `<tr>
                         <td class="pr-c"><b><u>${p.no}</u></b></td><td class="pr-c">${n}</td>
                         <td class="pr-c">${esc(r.code)}</td>
-                        <td>${esc(r.name)}</td><td class="pr-c pr-check"></td>
+                        <td class="pr-name">${esc(r.name)}</td><td class="pr-c pr-check"></td>
                         <td></td><td></td></tr>` + subs;
                 }).join("");
             }).join("") + data.notFound.map((r) => {
@@ -826,7 +828,7 @@
                 return `<tr class="pr-notfound">
                     <td class="pr-c pr-blue">未分板</td><td class="pr-c">${n}</td>
                     <td class="pr-c">${esc(r.code)}</td>
-                    <td>${esc(r.name)}</td><td class="pr-c pr-check"></td>
+                    <td class="pr-name">${esc(r.name)}</td><td class="pr-c pr-check"></td>
                     <td></td><td></td></tr>`;
             }).join("");
             return `<section class="pr-page pr-page-check" data-report-name="棧板對點明細" data-order-name="${esc(orderDisplayName())}" data-print-date="列印日期: ${printDate}">
