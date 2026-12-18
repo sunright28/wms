@@ -181,7 +181,11 @@ export function seriesName(name) {
   const d = t.indexOf("-");
   if (d > 0 && d <= 4) {
     const prefix = t.slice(0, d);
-    if (!/\d/.test(prefix)) return prefix.includes("南") ? "南北坊" : prefix;
+    if (!/\d/.test(prefix)) {
+      if (prefix.includes("南")) return "南北坊";
+      if (prefix === "青的農場") return "青"; // 青與青的農場合併為同一系列
+      return prefix;
+    }
   }
   return "ZZZ_NONE";
 }
