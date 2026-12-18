@@ -737,7 +737,7 @@
             const fmtExp = expiryFmt();
             const totalWeight = data.pallets.reduce((s, p) => s + p.weight, 0);
             const totalCubic = data.pallets.reduce((s, p) => s + p.cubic, 0);
-            const colgroup = `<colgroup><col style="width:11mm"><col style="width:17mm"><col style="width:60mm"><col style="width:27mm"><col style="width:11mm"><col style="width:28.5mm"><col style="width:21.5mm"><col style="width:14mm"></colgroup>`;
+            const colgroup = `<colgroup><col style="width:11mm"><col style="width:17mm"><col style="width:67mm"><col style="width:27mm"><col style="width:11mm"><col style="width:21.5mm"><col style="width:21.5mm"><col style="width:14mm"></colgroup>`;
             const headerRow = `<tr>
                     <th>No.</th><th>品號</th><th>品名</th><th>效期</th><th class="pr-c pr-check"><span class="pr-box pr-box-head"></span></th><th>撿貨數量</th><th>訂單數量</th><th>重/箱</th>
                 </tr>`;
@@ -796,7 +796,7 @@
                 <div class="pr-meta"><span></span><span>列印日期: ${printDate}</span></div>
                 <div class="pr-order">訂單名稱：${esc(orderDisplayName())} (共計：${lastItemCount} 筆)
 說明：☒ 品項未參與分板計算。</div>
-                <table class="pr"><colgroup><col style="width:12mm"><col style="width:11mm"><col style="width:17mm"><col style="width:93mm"><col style="width:11mm"><col style="width:24.5mm"><col style="width:21.5mm"></colgroup><thead><tr>
+                <table class="pr"><colgroup><col style="width:12mm"><col style="width:11mm"><col style="width:17mm"><col style="width:96mm"><col style="width:11mm"><col style="width:21.5mm"><col style="width:21.5mm"></colgroup><thead><tr>
                     <th>棧板</th><th>No.</th><th>品號</th><th>品名</th><th class="pr-c pr-check"><span class="pr-box pr-box-head"></span></th><th>出貨數量</th><th>訂單數量</th>
                 </tr></thead><tbody>${rows}</tbody></table>
             </section>`;
@@ -839,7 +839,7 @@
                 <div class="pr-meta"><span></span><span>列印日期: ${printDate}</span></div>
                 <div class="pr-order">訂單名稱：${esc(orderDisplayName())} (共計：${data.pallets.reduce((s, p) => s + p.items.length, 0)} 筆)
 說明：本報表依棧板編號排序產出。</div>
-                <table class="pr"><colgroup><col style="width:12mm"><col style="width:11mm"><col style="width:17mm"><col style="width:93mm"><col style="width:11mm"><col style="width:24.5mm"><col style="width:21.5mm"></colgroup><thead><tr>
+                <table class="pr"><colgroup><col style="width:12mm"><col style="width:11mm"><col style="width:17mm"><col style="width:96mm"><col style="width:11mm"><col style="width:21.5mm"><col style="width:21.5mm"></colgroup><thead><tr>
                     <th>棧板</th><th>No.</th><th>品號</th><th>品名</th><th class="pr-c pr-check"><span class="pr-box pr-box-head"></span></th><th>出貨箱數</th><th>訂單數量</th>
                 </tr></thead><tbody>${body}</tbody></table>
             </section>`;
