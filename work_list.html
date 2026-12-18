@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WMS 工作分類清單</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.12"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style type="text/tailwindcss">
+        @theme { --font-sans: 'Noto Sans TC', ui-sans-serif, system-ui, sans-serif; }
+    </style>
+    <script src="supabase-config.js"></script>
+    <script src="wms-version.js"></script>
+    <script type="module" src="auth-guard.js"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans antialiased min-h-screen p-4 md:p-8">
+    <script>
+        // 工作分類清單（2026-12-19）：僅 hung、wen、120404 可使用，其他帳號連看都不能看。
+        // 第一層：classic script 先擋（畫面渲染前）；第二層：module 以 Auth profile 再驗；
+        // 第三層：資料庫 RLS（work_items 全部操作只允許該 3 帳號）。
+        (function () {
+            const ALLOW = ["hung", "wen", "120404"];
+            let username = "";
+            try {
+                const cached = JSON.parse(sessionStorage.getItem("currentUser") || "null");
+                username = cached ? String(cached.username || "").trim().toLowerCase() : "";
+            } catch (e) { username = ""; }
+            if (!ALLOW.includes(username)) {
+                try { sessionStorage.setItem("wms_flash", JSON.stringify({ message: "🚨 權限不足：工作分類清單僅開放指定帳號。", kind: "error" })); } catch (e) {}
+                window.location.replace("index.html");
+            }
+        })();
+    </script>
+    <div class="max-w-3xl mx-auto space-y-4 relative z-10">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-800/60 p-4 rounded-2xl border border-slate-700/50 gap-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-teal-500/20 text-teal-400 p-3 rounded-xl border border-teal-500/30">
+                    <i class="fa-solid fa-list-check text-2xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-base font-black tracking-wider text-slate-100">工作分類清單</h1>
+                    <p class="text-xs text-slate-400">登入者：<span id="user-display" class="text-teal-400 font-mono font-bold">驗證中...</span>｜僅 hung、wen、120404 可見</p>
+                </div>
+            </div>
+            <button onclick="window.location.replace('index.html')" class="text-xs bg-slate-700/50 hover:bg-slate-700 px-3 py-2 rounded-xl text-slate-300 hover:text-white font-medium transition-all cursor-pointer flex items-center">
+                <i class="fa-solid fa-arrow-left mr-1"></i> 回主選單
+            </button>
+        </div>
+
+        <div id="main" class="hidden space-y-4">
+            <div class="bg-slate-800 p-4 rounded-2xl border border-slate-700/60 shadow-xl space-y-3">
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <input id="search" type="search" placeholder="搜尋編號、名稱、週期、狀態…" class="flex-1 bg-slate-900/70 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-teal-400">
+                    <select id="filter" class="bg-slate-900/70 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-teal-400">
+                        <option value="all">全部</option>
+                        <option value="filled">已填</option>
+                        <option value="pending">待確認</option>
+                        <option value="blank">空白待補</option>
+                    </select>
+                    <button id="btn-add" class="bg-teal-500 hover:bg-teal-400 text-slate-900 font-black px-4 py-2.5 rounded-xl cursor-pointer text-sm">＋ 新增工作</button>
+                </div>
+                <p id="counts" class="text-xs text-slate-400"></p>
+            </div>
+            <div id="list" class="space-y-2"></div>
+            <div class="bg-slate-800/60 p-4 rounded-2xl border border-slate-700/50 text-xs leading-6 text-slate-300">
+                <h2 class="text-sm font-bold text-slate-100 mb-1">資料夾結構與規則</h2>
+                <p class="font-mono break-all">D:\Muse工作\01_年度預算\2027\input（我只讀）／output（我只寫，不覆蓋原檔）</p>
+                <p>一種工作一個編號資料夾；正本只有一份，工作檔案正本放電腦，清單正本在這頁；新增工作先在清單加一列、建編號資料夾，再開始做。</p>
+            </div>
+        </div>
+        <p class="text-center text-[11px] text-slate-600 font-mono">Work List <span data-wms-version></span> | © 2026 WMS Control.</p>
+    </div>
+
+    <!-- 編輯彈窗 -->
+    <div id="editor" class="hidden fixed inset-0 z-50 items-center justify-center bg-slate-950/70 p-4">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 space-y-3">
+            <h2 id="editor-title" class="text-base font-black">編輯工作</h2>
+            <div class="grid grid-cols-3 gap-2">
+                <label class="text-xs text-slate-400">編號<input id="f-code" class="mt-1 w-full bg-slate-900/70 border border-slate-700 rounded-lg px-2 py-2 text-sm text-slate-100"></label>
+                <label class="text-xs text-slate-400 col-span-2">工作名稱<input id="f-name" class="mt-1 w-full bg-slate-900/70 border border-slate-700 rounded-lg px-2 py-2 text-sm text-slate-100"></label>
+            </div>
+            <label class="block text-xs text-slate-400">週期<input id="f-cadence" class="mt-1 w-full bg-slate-900/70 border border-slate-700 rounded-lg px-2 py-2 text-sm text-slate-100"></label>
+            <label class="block text-xs text-slate-400">正本放哪<input id="f-master" class="mt-1 w-full bg-slate-900/70 border border-slate-700 rounded-lg px-2 py-2 text-sm text-slate-100"></label>
+            <label class="block text-xs text-slate-400">Input（給我的）<textarea id="f-input" rows="2" class="mt-1 w-full bg-slate-900/70 border border-slate-700 rounded-lg px-2 py-2 text-sm text-slate-100"></textarea></label>
+            <label class="block text-xs text-slate-400">Output（我產出）<textarea id="f-output" rows="2" class="mt-1 w-full bg-slate-900/70 border border-slate-700 rounded-lg px-2 py-2 text-sm text-slate-100"></textarea></label>
+            <label class="block text-xs text-slate-400">下次觸發<input id="f-trigger" class="mt-1 w-full bg-slate-900/70 border border-slate-700 rounded-lg px-2 py-2 text-sm text-slate-100"></label>
+            <label class="block text-xs text-slate-400">狀態／待確認<textarea id="f-status" rows="2" class="mt-1 w-full bg-slate-900/70 border border-slate-700 rounded-lg px-2 py-2 text-sm text-slate-100"></textarea></label>
+            <div class="flex gap-2 justify-end pt-1">
+                <button id="btn-cancel" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 font-bold text-sm cursor-pointer">取消</button>
+                <button id="btn-save" class="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-900 font-black text-sm cursor-pointer">儲存</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { supabase, requireAuth, getProfile, showBanner, showConfirm, flashBanner, formatDisplayDate } from "./auth-guard.js";
+        const ALLOW = ["hung", "wen", "120404"];
+        const $ = (id) => document.getElementById(id);
+        const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        let profile = null;
+        let items = [];
+        let editingId = null;
+
+        function category(it) {
+            if (!String(it.name || "").trim()) return "blank";
+            if (String(it.status || "").includes("待") || String(it.cadence || "").includes("待確認")) return "pending";
+            return "filled";
+        }
+        function render() {
+            const kw = $("search").value.trim().toLowerCase();
+            const f = $("filter").value;
+            const shown = items.filter((it) => {
+                if (f !== "all" && category(it) !== f) return false;
+                if (!kw) return true;
+                return [it.code, it.name, it.cadence, it.master_location, it.input_desc, it.output_desc, it.next_trigger, it.status]
+                    .join(" ").toLowerCase().includes(kw);
+            });
+            const c = { filled: 0, pending: 0, blank: 0 };
+            items.forEach((it) => c[category(it)]++);
+            $("counts").textContent = `共 ${items.length} 列｜已填 ${c.filled}｜待確認 ${c.pending}｜空白待補 ${c.blank}｜目前顯示 ${shown.length} 列`;
+            $("list").innerHTML = shown.map((it) => {
+                const cat = category(it);
+                const badge = cat === "blank"
+                    ? '<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">空白待補</span>'
+                    : cat === "pending"
+                        ? '<span class="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">待確認</span>'
+                        : '<span class="text-[11px] px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-300 border border-teal-500/40">已填</span>';
+                const row = (k, v) => v ? `<div class="flex gap-2 text-xs leading-5"><span class="w-20 shrink-0 text-slate-500">${k}</span><span class="text-slate-200 break-all">${esc(v)}</span></div>` : "";
+                return `<div class="bg-slate-800 rounded-2xl border border-slate-700/60 p-4">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="font-mono font-black text-teal-300">${esc(it.code)}</span>
+                        <span class="font-bold ${it.name ? "" : "text-slate-500"}">${esc(it.name || "（待補）")}</span>
+                        ${badge}
+                        <span class="flex-1"></span>
+                        <button data-edit="${it.id}" class="text-xs bg-slate-700/60 hover:bg-slate-700 px-3 py-1.5 rounded-lg cursor-pointer">編輯</button>
+                        <button data-del="${it.id}" class="text-xs bg-red-900/50 hover:bg-red-900 px-3 py-1.5 rounded-lg cursor-pointer">刪除</button>
+                    </div>
+                    <div class="mt-2 space-y-0.5">
+                        ${row("週期", it.cadence)}${row("正本放哪", it.master_location)}${row("Input", it.input_desc)}
+                        ${row("Output", it.output_desc)}${row("下次觸發", it.next_trigger)}${row("狀態", it.status)}
+                        ${row("最後更新", it.updated_at ? formatDisplayDate(it.updated_at) + (it.updated_by ? "（" + it.updated_by + "）" : "") : "")}
+                    </div>
+                </div>`;
+            }).join("") || '<p class="text-sm text-slate-400 text-center py-8">沒有符合的列</p>';
+            document.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => openEditor(items.find((x) => x.id == b.dataset.edit)));
+            document.querySelectorAll("[data-del]").forEach((b) => b.onclick = () => removeItem(items.find((x) => x.id == b.dataset.del)));
+        }
+        async function load() {
+            const { data, error } = await supabase.from("work_items").select("*").order("sort_order").order("code");
+            if (error) { showBanner("讀取清單失敗：" + error.message); return; }
+            items = data || [];
+            render();
+        }
+        function openEditor(it) {
+            editingId = it ? it.id : null;
+            $("editor-title").textContent = it ? `編輯 ${it.code} ${it.name || ""}` : "新增工作";
+            $("f-code").value = it?.code || "";
+            $("f-name").value = it?.name || "";
+            $("f-cadence").value = it?.cadence || "";
+            $("f-master").value = it?.master_location || "";
+            $("f-input").value = it?.input_desc || "";
+            $("f-output").value = it?.output_desc || "";
+            $("f-trigger").value = it?.next_trigger || "";
+            $("f-status").value = it?.status || "";
+            $("editor").classList.remove("hidden"); $("editor").classList.add("flex");
+        }
+        function closeEditor() { $("editor").classList.add("hidden"); $("editor").classList.remove("flex"); }
+        async function save() {
+            const payload = {
+                code: $("f-code").value.trim(),
+                name: $("f-name").value.trim(),
+                cadence: $("f-cadence").value.trim(),
+                master_location: $("f-master").value.trim(),
+                input_desc: $("f-input").value.trim(),
+                output_desc: $("f-output").value.trim(),
+                next_trigger: $("f-trigger").value.trim(),
+                status: $("f-status").value.trim(),
+                updated_by: profile.username,
+            };
+            if (!payload.code) { showBanner("編號不能空白"); return; }
+            let res;
+            if (editingId) {
+                res = await supabase.from("work_items").update(payload).eq("id", editingId);
+            } else {
+                payload.sort_order = items.length ? Math.max(...items.map((x) => x.sort_order || 0)) + 1 : 1;
+                res = await supabase.from("work_items").insert(payload);
+            }
+            if (res.error) {
+                showBanner(/duplicate|unique/i.test(res.error.message) ? "編號重複，請換一個編號" : "儲存失敗：" + res.error.message);
+                return;
+            }
+            closeEditor();
+            showBanner("已儲存", "success");
+            await load();
+        }
+        async function removeItem(it) {
+            if (!it) return;
+            const ok = await showConfirm({ title: "刪除這一列？", message: `${it.code} ${it.name || "（空白）"}\n刪除後無法復原。`, confirmText: "刪除" });
+            if (!ok) return;
+            const { error } = await supabase.from("work_items").delete().eq("id", it.id);
+            if (error) { showBanner("刪除失敗：" + error.message); return; }
+            showBanner("已刪除", "success");
+            await load();
+        }
+        $("search").addEventListener("input", render);
+        $("filter").addEventListener("change", render);
+        $("btn-add").onclick = () => openEditor(null);
+        $("btn-cancel").onclick = closeEditor;
+        $("btn-save").onclick = save;
+
+        (async () => {
+            const session = await requireAuth();
+            if (!session) return;
+            profile = await getProfile();
+            const username = profile ? String(profile.username || "").trim().toLowerCase() : "";
+            if (!ALLOW.includes(username)) {
+                flashBanner("🚨 權限不足：工作分類清單僅開放指定帳號。", "error");
+                window.location.replace("index.html");
+                return;
+            }
+            $("user-display").textContent = `${profile.display_name || ""}（${profile.username}）`;
+            $("main").classList.remove("hidden");
+            await load();
+        })();
+    </script>
+</body>
+</html>
