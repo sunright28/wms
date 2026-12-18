@@ -49,9 +49,10 @@
                 padding: 1.5mm 3mm; }
             .pr-pallet-head .pr-pieces { font-size: 16pt; }
             .pr-over { color: #c00 !important; }
-            table.pr { width: 100%; border-collapse: collapse; font-size: 11.5pt; table-layout: fixed; }
-            table.pr th, table.pr td { border: 1px solid #666; padding: 1.2mm 1.5mm; overflow-wrap: anywhere; }
-            table.pr th { background: #f0f0f0; text-align: center; }
+            table.pr { width: 100%; border-collapse: collapse; font-size: 13pt; line-height: 1.3; table-layout: fixed; }
+            table.pr th, table.pr td { border: 1px solid #666; padding: 1.1mm 1.4mm; overflow-wrap: anywhere; }
+            table.pr td.pr-c, table.pr td.pr-r { white-space: nowrap; }
+            table.pr th { background: #f0f0f0; text-align: center; font-size: 13pt; font-weight: 900; white-space: nowrap; }
             table.pr thead { display: table-header-group; }
             table.pr tr { page-break-inside: avoid; }
             .pr-c { text-align: center; } .pr-r { text-align: right; }
@@ -674,7 +675,7 @@
                         <span>棧板 #${p.no}　重量：${fmt(p.weight, 1)}kg　材積：${fmt(p.cubic, 1)}才 (${fmt(p.ratio * 100, 1)}%)${over ? `　超上限 ${fmt(data.cap)} 才` : ""}</span>
                         <span class="pr-pieces">共 ${p.pieces} 件</span>
                     </div>
-                    <table class="pr"><colgroup><col style="width:7%"><col style="width:13%"><col style="width:32%"><col style="width:14%"><col style="width:11mm"><col style="width:12%"><col style="width:10%"><col style="width:7%"></colgroup><thead><tr>
+                    <table class="pr"><colgroup><col style="width:11mm"><col style="width:24mm"><col style="width:57mm"><col style="width:26mm"><col style="width:11mm"><col style="width:25mm"><col style="width:22mm"><col style="width:14mm"></colgroup><thead><tr>
                         <th>No.</th><th>品號</th><th>品名</th><th>效期</th><th class="pr-c pr-check"><span class="pr-box pr-box-head"></span></th><th>撿貨數量</th><th>訂單數量</th><th>重/箱</th>
                     </tr></thead><tbody>
                     ${p.segments.map((x) => `<tr>
@@ -715,7 +716,7 @@
                 <div class="pr-meta"><span></span><span>列印日期: ${printDate}</span></div>
                 <div class="pr-order">訂單名稱：${esc(orderDisplayName())} (共計：${lastItemCount} 筆)
 說明：☒ 品項未參與分板計算。</div>
-                <table class="pr"><colgroup><col style="width:10%"><col style="width:7%"><col style="width:13%"><col style="width:38%"><col style="width:11mm"><col style="width:14%"><col style="width:12%"></colgroup><thead><tr>
+                <table class="pr"><colgroup><col style="width:16mm"><col style="width:11mm"><col style="width:24mm"><col style="width:73mm"><col style="width:11mm"><col style="width:28mm"><col style="width:27mm"></colgroup><thead><tr>
                     <th>棧板#</th><th>No.</th><th>品號</th><th>品名</th><th class="pr-c pr-check"><span class="pr-box pr-box-head"></span></th><th>出貨數量</th><th>訂單數量</th>
                 </tr></thead><tbody>${rows}</tbody></table>
             </section>`;
@@ -758,7 +759,7 @@
                 <div class="pr-meta"><span></span><span>列印日期: ${printDate}</span></div>
                 <div class="pr-order">訂單名稱：${esc(orderDisplayName())} (共計：${data.pallets.reduce((s, p) => s + p.items.length, 0)} 筆)
 說明：本報表依棧板編號排序產出。</div>
-                <table class="pr"><colgroup><col style="width:10%"><col style="width:7%"><col style="width:13%"><col style="width:38%"><col style="width:11mm"><col style="width:14%"><col style="width:12%"></colgroup><thead><tr>
+                <table class="pr"><colgroup><col style="width:16mm"><col style="width:11mm"><col style="width:24mm"><col style="width:73mm"><col style="width:11mm"><col style="width:28mm"><col style="width:27mm"></colgroup><thead><tr>
                     <th>棧板#</th><th>No.</th><th>品號</th><th>品名</th><th class="pr-c pr-check"><span class="pr-box pr-box-head"></span></th><th>出貨箱數</th><th>訂單數量</th>
                 </tr></thead><tbody>${body}</tbody></table>
             </section>`;
