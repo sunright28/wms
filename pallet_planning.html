@@ -27,36 +27,56 @@
         .viz-drop-over { outline: 3px solid #34d399; outline-offset: -3px; }
         .viz-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: .85; border-radius: 8px;
             padding: 6px 8px; color: #0f172a; font-size: 12px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+        /* 列印量測容器：螢幕外以列印寬度 190mm、14pt 實際渲染量測高度，
+           樣式與下方列印樣式一致（僅列高度相關者），供手動分頁計算。 */
+        .pr-measure { position: absolute; left: -10000px; top: 0; width: 190mm;
+            visibility: hidden; color: #000; background: #fff;
+            font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif; }
+        .pr-measure .pr-headline { display: none; }
+        .pr-measure .pr-title { text-align: center; font-size: 20pt; font-weight: 900;
+            text-decoration: underline; margin: 0 0 2mm; }
+        .pr-measure .pr-meta { display: flex; justify-content: space-between; font-size: 11pt; }
+        .pr-measure .pr-total { font-size: 14pt; font-weight: 700; border-top: 2px solid #000;
+            border-bottom: 2px solid #000; padding: 1.5mm 0; margin: 1mm 0 3mm; }
+        .pr-measure .pr-order { font-size: 13pt; font-weight: 700; background: #f0f0f0;
+            border: 1px solid #999; padding: 2mm 3mm; margin: 2mm 0 3mm; white-space: pre-line; }
+        .pr-measure table.pr { width: 100%; border-collapse: collapse; font-size: 14pt;
+            line-height: 1.3; table-layout: fixed; }
+        .pr-measure table.pr th, .pr-measure table.pr td { border: 1px solid #666;
+            padding: 1.1mm 1.4mm; overflow-wrap: anywhere; }
+        .pr-measure table.pr td.pr-c, .pr-measure table.pr td.pr-r { white-space: nowrap; }
+        .pr-measure table.pr th { background: #f0f0f0; text-align: center; font-size: 14pt;
+            font-weight: 900; white-space: nowrap; padding: 1.1mm 0.5mm; }
+        .pr-measure .pr-c { text-align: center; } .pr-measure .pr-r { text-align: right; }
+        .pr-measure .pr-check { line-height: 1; vertical-align: middle; width: 11mm;
+            padding-left: 1mm; padding-right: 1mm; }
+        .pr-measure .pr-box { display: inline-block; width: 8mm; height: 8mm;
+            border: 1.5px solid #000; vertical-align: middle; box-sizing: border-box; }
+        .pr-measure table.pr tr.pr-pallet-row td { background: #dce6f1; border: 1px solid #000;
+            padding: 1.5mm 3mm; }
+        .pr-measure .pr-pallet-title { display: flex; justify-content: space-between;
+            align-items: center; font-size: 14pt; font-weight: 900; }
+        .pr-measure .pr-pallet-title .pr-pieces { font-size: 16pt; }
         @media print {
-            /* 每頁頁首兩欄（左報表名稱(第X頁/共X頁)／右訂單檔名，中間空白，
-               列印日期只在首頁大標題區）＋頁尾三欄
-               （左表單編號／中第X頁/共X頁／右日正食品）用 @page margin boxes，
-               Chrome/Edge 131+ 支援 margin boxes 與 counter(page)/counter(pages)，
-               但不支援 string-set/string()，故頁首動態內容由 printReport 依報表種類
-               產生具名頁面（@page pr-label/pr-original/pr-check）樣式注入，
-               三種全部列印時各報表頁首對應其報表名；下方 string() 為支援
-               string-set 引擎的備援（Chrome 會忽略不支援的宣告）。
-               上下邊界各 14mm 容納頁首/頁尾不與內容重疊，左右 10mm；
-               列印對話框邊界需維持「預設值」、頁首及頁尾需取消勾選，否則瀏覽器自加的日期網址會與頁首頁尾重疊。 */
-            @page { size: A4 portrait; margin: 14mm 10mm 14mm;
-                @top-left { content: string(pr-report) "(第" counter(page) "頁/共" counter(pages) "頁)";
-                    text-align: left; vertical-align: middle;
-                    font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
-                    font-size: 11pt; font-weight: 700; color: #000; }
-                @top-right { content: string(pr-order); text-align: right; vertical-align: middle;
-                    font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
-                    font-size: 11pt; font-weight: 700; color: #000; }
-                @bottom-left { content: "表單編號:D-035A"; text-align: left; vertical-align: middle;
-                    font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
-                    font-size: 11pt; font-weight: 700; color: #000; }
-                @bottom-center { content: "第" counter(page) "頁/共" counter(pages) "頁";
-                    text-align: center; vertical-align: middle;
-                    font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
-                    font-size: 11pt; font-weight: 700; color: #000; }
-                @bottom-right { content: "日正食品"; text-align: right; vertical-align: middle;
-                    font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
-                    font-size: 11pt; font-weight: 700; color: #000; }
-            }
+            /* 手動分頁：頁首頁碼為每份報表獨立計數、頁尾中間為全部合計，
+               @page margin boxes 的 counter 無法分開計，故改由 JS 量測分頁後
+               每頁一個 .pr-manual-page 容器，內含頁首/內容/頁尾。
+               @page 邊界 0，頁面容器 210x296mm（留 1mm 安全邊界避免溢出空白頁），
+               內距上下 8mm、左右 10mm，內容寬 190mm。
+               列印對話框邊界需維持「預設值」、頁首及頁尾需取消勾選，
+               否則瀏覽器自加的日期網址會與頁首頁尾重疊。 */
+            @page { size: A4 portrait; margin: 0; }
+            .pr-manual-page { width: 210mm; height: 296mm; box-sizing: border-box;
+                padding: 8mm 10mm; display: flex; flex-direction: column;
+                page-break-after: always; break-after: page; overflow: hidden; }
+            .pr-manual-page:last-child { page-break-after: auto; break-after: auto; }
+            .pr-page-head { display: flex; justify-content: space-between; align-items: center;
+                height: 7mm; font-size: 11pt; font-weight: 700; color: #000; }
+            .pr-page-body { flex: 1 1 auto; overflow: hidden; }
+            .pr-page-foot { display: flex; justify-content: space-between; align-items: flex-end;
+                height: 7mm; font-size: 11pt; font-weight: 700; color: #000; }
+            .pr-page-foot .pr-foot-center { position: absolute; left: 50%; transform: translateX(-50%); }
+            .pr-manual-page { position: relative; }
             body { background: #fff !important; padding: 0 !important; }
             body > *:not(#print-root) { display: none !important; }
             #print-root { display: block; color: #000; background: #fff;
@@ -813,47 +833,145 @@
                 </tr></thead><tbody>${body}</tbody></table>
             </section>`;
         }
+
+        // 手動分頁：量測各報表區塊高度（190mm 寬、14pt 實際渲染），
+        // 算出每份報表頁數與每頁內容。頁首頁碼每份獨立、頁尾中間全部合計。
+        const PR_CONTENT_MM = 260; // 296 - 上下內距16 - 頁首7 - 頁尾7 - 安全邊界6
+        function prMeasure(html) {
+            const div = document.createElement("div");
+            div.className = "pr-measure";
+            div.innerHTML = html;
+            document.body.appendChild(div);
+            const probe = document.createElement("div");
+            probe.style.height = "100mm";
+            div.appendChild(probe);
+            const pxPerMm = probe.offsetHeight / 100;
+            probe.remove();
+            const heightMm = div.offsetHeight / pxPerMm;
+            const table = div.querySelector("table.pr");
+            let theadMm = 0;
+            const rowMm = [];
+            if (table) {
+                const thead = table.querySelector("thead");
+                if (thead) theadMm = thead.offsetHeight / pxPerMm;
+                table.querySelectorAll("tbody > tr").forEach((tr) => rowMm.push(tr.offsetHeight / pxPerMm));
+            }
+            div.remove();
+            return { heightMm, theadMm, rowMm };
+        }
+        function paginateReport(sectionHtml, kind) {
+            const tpl = document.createElement("template");
+            tpl.innerHTML = sectionHtml.trim();
+            const section = tpl.content.firstElementChild;
+            const introEls = [...section.children].filter((el) => el.tagName !== "TABLE");
+            const introHtml = introEls.map((el) => el.outerHTML).join("");
+            const introMm = prMeasure(introHtml).heightMm;
+            const tables = [...section.children].filter((el) => el.tagName === "TABLE");
+            // 區塊清單：分板每板一區塊（整板不拆，除非高於一頁才依列切）；
+            // 原始每列一組、對點主列+效期列一組，逐組填頁、表頭每頁重複。
+            let blocks = [];
+            if (kind === "label") {
+                for (const t of tables) {
+                    const whole = prMeasure(t.outerHTML).heightMm;
+                    if (whole <= PR_CONTENT_MM) {
+                        blocks.push({ html: t.outerHTML, heightMm: whole, gapMm: 3 });
+                    } else {
+                        // 整板高於一頁：依列切分，每頁重複棧板列+欄位列（thead）
+                        const rows = [...t.querySelectorAll("tbody > tr")];
+                        const colgroup = t.querySelector("colgroup")?.outerHTML || "";
+                        const thead = t.querySelector("thead")?.outerHTML || "";
+                        const m = prMeasure(t.outerHTML);
+                        blocks.push({
+                            tableGroups: rows.map((tr, i) => ({ idxs: [i], heightMm: m.rowMm[i] || 0 })),
+                            theadMm: m.theadMm,
+                            render: (idxs) => `<table class="pr pr-pallet-table">${colgroup}${thead}<tbody>${idxs.map((i) => rows[i].outerHTML).join("")}</tbody></table>`,
+                        });
+                    }
+                }
+            } else {
+                for (const t of tables) {
+                    const rows = [...t.querySelectorAll("tbody > tr")];
+                    const groups = [];
+                    rows.forEach((tr, i) => {
+                        if (kind === "check" && tr.classList.contains("pr-sub") && groups.length) {
+                            groups[groups.length - 1].push(i);
+                        } else groups.push([i]);
+                    });
+                    // 逐組區塊，但同頁多組共用一個表頭：以 theadMm 只計一次的方式合併填頁
+                    const colgroup = t.querySelector("colgroup")?.outerHTML || "";
+                    const thead = t.querySelector("thead")?.outerHTML || "";
+                    const m = prMeasure(t.outerHTML);
+                    blocks.push({
+                        tableGroups: groups.map((idxs) => ({
+                            idxs,
+                            heightMm: idxs.reduce((sum, i) => sum + (m.rowMm[i] || 0), 0),
+                        })),
+                        theadMm: m.theadMm,
+                        render: (idxs) => `<table class="pr">${colgroup}${thead}<tbody>${idxs.map((i) => rows[i].outerHTML).join("")}</tbody></table>`,
+                    });
+                }
+            }
+            const pages = [];
+            let cur = introHtml;
+            let remain = PR_CONTENT_MM - introMm;
+            let curHasContent = false;
+            const newPage = () => { pages.push(cur); cur = ""; remain = PR_CONTENT_MM; curHasContent = false; };
+            for (const block of blocks) {
+                if (block.tableGroups) {
+                    let pending = [];
+                    let pendingMm = 0;
+                    const flush = () => {
+                        if (!pending.length) return;
+                        cur += block.render(pending);
+                        remain -= block.theadMm + pendingMm;
+                        curHasContent = true;
+                        pending = []; pendingMm = 0;
+                    };
+                    for (const g of block.tableGroups) {
+                        const need = (pending.length ? 0 : block.theadMm) + g.heightMm;
+                        if (need > remain && (pending.length || curHasContent)) {
+                            flush();
+                            newPage();
+                        }
+                        pending.push(...g.idxs);
+                        pendingMm += g.heightMm;
+                    }
+                    flush();
+                } else {
+                    const gap = curHasContent ? (block.gapMm || 0) : 0;
+                    if (block.heightMm + gap > remain && curHasContent) newPage();
+                    cur += block.html;
+                    remain -= block.heightMm + (curHasContent ? gap : 0);
+                    curHasContent = true;
+                }
+            }
+            pages.push(cur);
+            return pages;
+        }
         function printReport(kind) {
             if (!lastPlan) { showBanner("請先完成排板預覽", "error"); return; }
             const data = buildReportData({ plan: lastPlan, lotRows: lastLotRows, converted: lastConverted });
             const now = new Date();
             const printDate = formatPrintDate(now);
-            const parts = [];
-            if (kind === "label" || kind === "all") parts.push(buildLabelReport(data, printDate));
-            if (kind === "original" || kind === "all") parts.push(buildOriginalReport(data, printDate));
-            if (kind === "check" || kind === "all") parts.push(buildCheckReport(data, printDate));
-            parts.push(reportFooter());
-            $("print-root").innerHTML = parts.join("");
-
-            // 每頁頁首：Chrome/Edge 不支援 string-set，改以具名頁面注入動態內容，
-            // 左報表名稱(第X頁/共X頁)／右訂單檔名，中間空白，列印日期只在首頁大標題區；
-            // counter(pages) 為整次列印總頁數，全部列印時非各報表獨立計數。
-            // 全部列印時各報表用自己的具名頁面。
-            const headerNames = { label: "棧板分板明細", original: "原始訂單明細", check: "棧板對點明細" };
-            const cssStr = (v) => JSON.stringify(String(v ?? ""));
-            const headerBox = (align, content) =>
-                `content: ${content}; text-align: ${align}; vertical-align: middle;` +
-                ` font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;` +
-                ` font-size: 11pt; font-weight: 700; color: #000;`;
-            const footerCss =
-                `@bottom-left { content: "表單編號:D-035A"; text-align: left; vertical-align: middle;` +
-                ` font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif; font-size: 11pt; font-weight: 700; color: #000; }` +
-                `@bottom-center { content: "第" counter(page) "頁/共" counter(pages) "頁"; text-align: center; vertical-align: middle;` +
-                ` font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif; font-size: 11pt; font-weight: 700; color: #000; }` +
-                `@bottom-right { content: "日正食品"; text-align: right; vertical-align: middle;` +
-                ` font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif; font-size: 11pt; font-weight: 700; color: #000; }`;
-            let headerStyle = document.getElementById("pr-header-style");
-            if (!headerStyle) {
-                headerStyle = document.createElement("style");
-                headerStyle.id = "pr-header-style";
-                document.head.appendChild(headerStyle);
-            }
-            headerStyle.textContent = Object.entries(headerNames).map(([k, name]) =>
-                `@page pr-${k} { size: A4 portrait; margin: 14mm 10mm 14mm;` +
-                `@top-left { ${headerBox("left",
-                    `${cssStr(name + "(第")} counter(page) ${cssStr("頁/共")} counter(pages) ${cssStr("頁)")}`)} }` +
-                `@top-right { ${headerBox("right", cssStr(orderDisplayName()))} }` +
-                footerCss + "}").join("");
+            const reportDefs = [
+                ["label", "棧板分板明細", buildLabelReport],
+                ["original", "原始訂單明細", buildOriginalReport],
+                ["check", "棧板對點明細", buildCheckReport],
+            ].filter(([k]) => kind === "all" || kind === k);
+            const paged = reportDefs.map(([k, name, build]) => ({
+                name,
+                pages: paginateReport(build(data, printDate), k),
+            }));
+            const totalPages = paged.reduce((sum, r) => sum + r.pages.length, 0);
+            let globalPage = 0;
+            $("print-root").innerHTML = paged.map((r) => r.pages.map((body, i) => {
+                globalPage++;
+                return `<div class="pr-manual-page">
+                    <div class="pr-page-head"><span>${esc(r.name)}(第${i + 1}頁/共${r.pages.length}頁)</span><span>${esc(orderDisplayName())}</span></div>
+                    <div class="pr-page-body">${body}</div>
+                    <div class="pr-page-foot"><span>表單編號:D-035A</span><span class="pr-foot-center">第${globalPage}頁/共${totalPages}頁</span><span>日正食品</span></div>
+                </div>`;
+            }).join("")).join("");
 
             // 另存 PDF 時，瀏覽器以 document.title 作為預設檔名；列印後還原原標題。
             const reportNames = {
