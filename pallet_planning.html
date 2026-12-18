@@ -17,7 +17,7 @@
         #print-root { display: none; }
         .viz-pallet { min-height: 190px; }
         .viz-items { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; min-height: 132px; }
-        .viz-item { border-radius: 8px; padding: 5px 7px; cursor: grab; touch-action: none; user-select: none;
+        .viz-item { border: 1px solid rgba(15,23,42,.45); border-radius: 8px; padding: 5px 7px; cursor: grab; touch-action: none; user-select: none;
             color: #0f172a; font-size: 12px; line-height: 1.25; overflow: hidden; min-width: 72px; min-height: 46px;
             display: flex; flex-direction: column; justify-content: center; }
         .viz-item:active { cursor: grabbing; }
@@ -25,7 +25,7 @@
         .viz-free { border: 2px dashed #475569; border-radius: 8px; color: #94a3b8; font-size: 12px;
             display: flex; align-items: center; justify-content: center; min-width: 72px; min-height: 46px; padding: 5px; }
         .viz-drop-over { outline: 3px solid #34d399; outline-offset: -3px; }
-        .viz-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: .85; border-radius: 8px;
+        .viz-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: .85; border: 1px solid rgba(15,23,42,.45); border-radius: 8px;
             padding: 6px 8px; color: #0f172a; font-size: 12px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
         /* 列印量測容器：螢幕外以列印寬度 190mm、14pt 實際渲染量測高度，
            樣式與下方列印樣式一致（僅列高度相關者），供手動分頁計算。 */
@@ -475,6 +475,7 @@
         const VIZ_COLORS = ["#fbbf24","#38bdf8","#34d399","#f472b6","#a78bfa","#fb923c","#4ade80","#facc15","#60a5fa","#f87171","#2dd4bf","#e879f9"];
         function vizColor(name) {
             const key = seriesName(name || "") || (name || "");
+            if (key === "ZZZ_NONE") return "#ffffff"; // 無系列散貨：白色（深色字、邊框見 .viz-item）
             let h = 0; for (const ch of key) h = (h * 31 + ch.codePointAt(0)) % 997;
             return VIZ_COLORS[h % VIZ_COLORS.length];
         }
