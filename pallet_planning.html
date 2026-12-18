@@ -28,13 +28,27 @@
         .viz-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: .85; border-radius: 8px;
             padding: 6px 8px; color: #0f172a; font-size: 12px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
         @media print {
-            @page { size: A4 portrait; margin: 0; }
+            /* 頁尾三欄（左表單編號／中第X頁/共X頁／右日正食品）用 @page margin boxes，
+               Chrome/Edge 131+ 支援 counter(page)/counter(pages)。
+               邊界 10/10/14mm 取代原本 margin:0 + 內容 padding，版面位置不變；
+               列印對話框邊界需維持「預設值」、頁首及頁尾需取消勾選，否則瀏覽器自加的日期網址會與頁尾重疊。 */
+            @page { size: A4 portrait; margin: 10mm 10mm 14mm;
+                @bottom-left { content: "表單編號:D-035A"; text-align: left; vertical-align: middle;
+                    font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+                    font-size: 11pt; font-weight: 700; color: #000; }
+                @bottom-center { content: "第" counter(page) "頁/共" counter(pages) "頁";
+                    text-align: center; vertical-align: middle;
+                    font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+                    font-size: 11pt; font-weight: 700; color: #000; }
+                @bottom-right { content: "日正食品"; text-align: right; vertical-align: middle;
+                    font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+                    font-size: 11pt; font-weight: 700; color: #000; }
+            }
             body { background: #fff !important; padding: 0 !important; }
             body > *:not(#print-root) { display: none !important; }
             #print-root { display: block; color: #000; background: #fff;
                 font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
-                padding: 10mm 10mm 16mm;
-                box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+                padding: 0; }
             .pr-page { page-break-after: always; }
             .pr-page:last-of-type { page-break-after: auto; }
             .pr-title { text-align: center; font-size: 20pt; font-weight: 900;
@@ -78,9 +92,8 @@
             .pr-sub td { background: #f7f7f7; }
             .pr-notfound td { background: #96f0f0; }
             .pr-blue { color: #00c; font-weight: 700; }
-            .pr-footer { position: fixed; left: 10mm; right: 10mm; bottom: 6mm;
-                display: flex; justify-content: space-between; font-size: 11pt;
-                font-weight: 700; background: #fff; }
+            /* 舊固定頁尾已由 @page margin boxes 取代，隱藏避免重疊（reportFooter 產生的 div 不再顯示） */
+            .pr-footer { display: none; }
             .pr-headline { display: flex; justify-content: space-between; font-size: 12pt;
                 font-weight: 700; margin-bottom: 2mm; }
         }
