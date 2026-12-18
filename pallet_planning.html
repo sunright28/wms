@@ -69,6 +69,7 @@
         }
     </style>
     <script src="supabase-config.js"></script>
+    <script src="wms-version.js"></script>
     <script type="module" src="auth-guard.js"></script>
 </head>
 <body class="bg-slate-900 text-slate-100 font-sans antialiased min-h-screen p-4 md:p-8">
@@ -185,7 +186,7 @@
                 <span class="text-xs text-slate-400">測試期僅設計人員 hung、wen、120404 可維護；停用請點清單中的停用。</span>
             </div>
         </div>
-        <p class="text-center text-[11px] text-slate-600 font-mono">Pallet Planning | © 2026 WMS Control.</p>
+        <p class="text-center text-[11px] text-slate-600 font-mono">Pallet Planning <span data-wms-version></span> | © 2026 WMS Control.</p>
     </div>
 
     <div id="print-root"></div>
@@ -644,7 +645,7 @@
             });
 
 
-        const ONLINE_VERSION = "線上版第三期";
+        const ONLINE_VERSION = window.WMS_VERSION || "v0.9-test";
         function expiryFmt() {
             return document.querySelector('input[name="exp-fmt"]:checked')?.value || "mm/dd/yyyy";
         }
