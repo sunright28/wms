@@ -768,14 +768,51 @@
         function printReport(kind) {
             if (!lastPlan) { showBanner("請先完成排板預覽", "error"); return; }
             const data = buildReportData({ plan: lastPlan, lotRows: lastLotRows, converted: lastConverted });
-            const printDate = formatPrintDate(new Date());
+            const now = new Date();
+            const printDate = formatPrintDate(now);
             const parts = [];
             if (kind === "label" || kind === "all") parts.push(buildLabelReport(data, printDate));
             if (kind === "original" || kind === "all") parts.push(buildOriginalReport(data, printDate));
             if (kind === "check" || kind === "all") parts.push(buildCheckReport(data, printDate));
             parts.push(reportFooter());
             $("print-root").innerHTML = parts.join("");
-            window.print();
+
+            // 另存 PDF 時，瀏覽器以 document.title 作為預設檔名；列印後還原原標題。
+            const reportNames = {
+                label: "棧板標籤",
+                original: "原始訂單",
+                check: "棧板對點",
+                all: "排板報表全部",
+            };
+            const safeFilePart = (value, fallback) => {
+                const cleaned = String(value || "")
+                    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
+                    .trim()
+                    .replace(/^[. ]+|[. ]+$/g, "");
+                return cleaned || fallback;
+            };
+            const vendor = safeFilePart(lastMeta?.vendor || $("vendor").value.trim(), "未填廠商");
+            const mmdd = safeFilePart(lastMeta?.shipDate || $("ship-date").value.trim(), "未填日期");
+            const pad2 = (n) => String(n).padStart(2, "0");
+            const stamp = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-${pad2(now.getHours())}${pad2(now.getMinutes())}`;
+            const originalTitle = document.title;
+            let titleRestored = false;
+            const restoreTitle = () => {
+                if (titleRestored) return;
+                titleRestored = true;
+                document.title = originalTitle;
+            };
+            document.title = `${vendor}_${mmdd}_${reportNames[kind] || reportNames.all}_${stamp}`;
+            window.addEventListener("afterprint", restoreTitle, { once: true });
+            try {
+                window.print();
+            } catch (err) {
+                window.removeEventListener("afterprint", restoreTitle);
+                restoreTitle();
+                throw err;
+            }
+            // 部分瀏覽器不一定觸發 afterprint，保留備援還原。
+            setTimeout(restoreTitle, 60000);
         }
 
         function asciiSafe(name) {
