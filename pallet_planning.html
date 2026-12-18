@@ -28,11 +28,25 @@
         .viz-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: .85; border-radius: 8px;
             padding: 6px 8px; color: #0f172a; font-size: 12px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
         @media print {
-            /* 頁尾三欄（左表單編號／中第X頁/共X頁／右日正食品）用 @page margin boxes，
-               Chrome/Edge 131+ 支援 counter(page)/counter(pages)。
-               邊界 10/10/14mm 取代原本 margin:0 + 內容 padding，版面位置不變；
-               列印對話框邊界需維持「預設值」、頁首及頁尾需取消勾選，否則瀏覽器自加的日期網址會與頁尾重疊。 */
-            @page { size: A4 portrait; margin: 10mm 10mm 14mm;
+            /* 每頁頁首三欄（左報表名稱／中訂單檔名／右列印日期）＋頁尾三欄
+               （左表單編號／中第X頁/共X頁／右日正食品）用 @page margin boxes，
+               Chrome/Edge 131+ 支援 margin boxes 與 counter(page)/counter(pages)，
+               但不支援 string-set/string()，故頁首動態內容由 printReport 依報表種類
+               產生具名頁面（@page pr-label/pr-original/pr-check）樣式注入，
+               三種全部列印時各報表頁首對應其報表名；下方 string() 為支援
+               string-set 引擎的備援（Chrome 會忽略不支援的宣告）。
+               上下邊界各 14mm 容納頁首/頁尾不與內容重疊，左右 10mm；
+               列印對話框邊界需維持「預設值」、頁首及頁尾需取消勾選，否則瀏覽器自加的日期網址會與頁首頁尾重疊。 */
+            @page { size: A4 portrait; margin: 14mm 10mm 14mm;
+                @top-left { content: string(pr-report); text-align: left; vertical-align: middle;
+                    font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+                    font-size: 11pt; font-weight: 700; color: #000; }
+                @top-center { content: string(pr-order); text-align: center; vertical-align: middle;
+                    font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+                    font-size: 11pt; font-weight: 700; color: #000; }
+                @top-right { content: string(pr-print-date); text-align: right; vertical-align: middle;
+                    font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+                    font-size: 11pt; font-weight: 700; color: #000; }
                 @bottom-left { content: "表單編號:D-035A"; text-align: left; vertical-align: middle;
                     font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
                     font-size: 11pt; font-weight: 700; color: #000; }
@@ -49,7 +63,12 @@
             #print-root { display: block; color: #000; background: #fff;
                 font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
                 padding: 0; }
-            .pr-page { page-break-after: always; }
+            .pr-page { page-break-after: always;
+                string-set: pr-report attr(data-report-name), pr-order attr(data-order-name),
+                    pr-print-date attr(data-print-date); }
+            .pr-page-label { page: pr-label; }
+            .pr-page-original { page: pr-original; }
+            .pr-page-check { page: pr-check; }
             .pr-page:last-of-type { page-break-after: auto; }
             .pr-title { text-align: center; font-size: 20pt; font-weight: 900;
                 text-decoration: underline; margin: 0 0 2mm; }
@@ -94,8 +113,8 @@
             .pr-blue { color: #00c; font-weight: 700; }
             /* 舊固定頁尾已由 @page margin boxes 取代，隱藏避免重疊（reportFooter 產生的 div 不再顯示） */
             .pr-footer { display: none; }
-            .pr-headline { display: flex; justify-content: space-between; font-size: 12pt;
-                font-weight: 700; margin-bottom: 2mm; }
+            /* 報表名稱/檔名已改每頁頁首顯示，首頁不再重複 headline 列（標題與版本/列印日期列保留） */
+            .pr-headline { display: none; }
         }
     </style>
     <script src="supabase-config.js"></script>
@@ -714,7 +733,7 @@
                         <td class="pr-r">${fmt(x.unitWeight, 1)}</td></tr>`).join("")}
                 </tbody></table>`;
             }).join("");
-            return `<section class="pr-page">
+            return `<section class="pr-page pr-page-label" data-report-name="棧板分板明細" data-order-name="${esc(orderDisplayName())}" data-print-date="列印日期: ${printDate}">
                 <div class="pr-headline"><span>棧板分板明細</span><span>${esc(orderDisplayName())}</span></div>
                 <h1 class="pr-title">出貨產品標籤</h1>
                 <div class="pr-meta"><span>版本:${ONLINE_VERSION}</span><span>列印日期: ${printDate}</span></div>
@@ -742,7 +761,7 @@
                     <td class="pr-c"><b>${esc(r.pickText)}</b></td>
                     <td class="pr-c"><b>${fmt(r.origQty, 0)}${esc(r.originUnit)}</b></td></tr>`;
             }).join("");
-            return `<section class="pr-page">
+            return `<section class="pr-page pr-page-original" data-report-name="原始訂單明細" data-order-name="${esc(orderDisplayName())}" data-print-date="列印日期: ${printDate}">
                 <div class="pr-headline"><span>原始訂單明細</span><span>${esc(orderDisplayName())}</span></div>
                 <h1 class="pr-title">日正食品撿貨分板計畫</h1>
                 <div class="pr-meta"><span></span><span>列印日期: ${printDate}</span></div>
@@ -785,7 +804,7 @@
                     <td>${esc(r.name)}</td><td class="pr-c pr-check"></td>
                     <td></td><td></td></tr>`;
             }).join("");
-            return `<section class="pr-page">
+            return `<section class="pr-page pr-page-check" data-report-name="棧板對點明細" data-order-name="${esc(orderDisplayName())}" data-print-date="列印日期: ${printDate}">
                 <div class="pr-headline"><span>棧板對點明細</span><span>${esc(orderDisplayName())}</span></div>
                 <h1 class="pr-title">日正食品撿貨分板計畫</h1>
                 <div class="pr-meta"><span></span><span>列印日期: ${printDate}</span></div>
@@ -807,6 +826,34 @@
             if (kind === "check" || kind === "all") parts.push(buildCheckReport(data, printDate));
             parts.push(reportFooter());
             $("print-root").innerHTML = parts.join("");
+
+            // 每頁頁首：Chrome/Edge 不支援 string-set，改以具名頁面注入動態內容，
+            // 左報表名稱／中訂單檔名／右列印日期；全部列印時各報表用自己的具名頁面。
+            const headerNames = { label: "棧板分板明細", original: "原始訂單明細", check: "棧板對點明細" };
+            const cssStr = (v) => JSON.stringify(String(v ?? ""));
+            const headerBox = (align, text) =>
+                `content: ${cssStr(text)}; text-align: ${align}; vertical-align: middle;` +
+                ` font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;` +
+                ` font-size: 11pt; font-weight: 700; color: #000;`;
+            const footerCss =
+                `@bottom-left { content: "表單編號:D-035A"; text-align: left; vertical-align: middle;` +
+                ` font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif; font-size: 11pt; font-weight: 700; color: #000; }` +
+                `@bottom-center { content: "第" counter(page) "頁/共" counter(pages) "頁"; text-align: center; vertical-align: middle;` +
+                ` font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif; font-size: 11pt; font-weight: 700; color: #000; }` +
+                `@bottom-right { content: "日正食品"; text-align: right; vertical-align: middle;` +
+                ` font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif; font-size: 11pt; font-weight: 700; color: #000; }`;
+            let headerStyle = document.getElementById("pr-header-style");
+            if (!headerStyle) {
+                headerStyle = document.createElement("style");
+                headerStyle.id = "pr-header-style";
+                document.head.appendChild(headerStyle);
+            }
+            headerStyle.textContent = Object.entries(headerNames).map(([k, name]) =>
+                `@page pr-${k} { size: A4 portrait; margin: 14mm 10mm 14mm;` +
+                `@top-left { ${headerBox("left", name)} }` +
+                `@top-center { ${headerBox("center", orderDisplayName())} }` +
+                `@top-right { ${headerBox("right", "列印日期: " + printDate)} }` +
+                footerCss + "}").join("");
 
             // 另存 PDF 時，瀏覽器以 document.title 作為預設檔名；列印後還原原標題。
             const reportNames = {
