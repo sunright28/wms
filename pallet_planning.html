@@ -55,7 +55,9 @@
             table.pr thead { display: table-header-group; }
             table.pr tr { page-break-inside: avoid; }
             .pr-c { text-align: center; } .pr-r { text-align: right; }
-            .pr-check { font-size: 20pt; line-height: 1; }
+            .pr-check { line-height: 1; vertical-align: middle; }
+            .pr-box { display: inline-block; width: 4.5mm; height: 4.5mm;
+                border: 1.5px solid #000; vertical-align: middle; }
             .pr-sub td { background: #f7f7f7; }
             .pr-notfound td { background: #96f0f0; }
             .pr-blue { color: #00c; font-weight: 700; }
@@ -674,7 +676,7 @@
                         <td class="pr-c">${x.serial}</td><td class="pr-c">${esc(x.item)}</td>
                         <td class="pr-c">${esc(x.code)}</td><td>${esc(x.name)}</td>
                         <td class="pr-c">${esc(formatExpiryDate(x.expiry, fmtExp))}</td>
-                        <td class="pr-c pr-check">○</td>
+                        <td class="pr-c pr-check"><span class="pr-box"></span></td>
                         <td class="pr-c"><b>${esc(x.pickText)}</b></td>
                         <td class="pr-c">${esc(x.orderText)}</td>
                         <td class="pr-r">${fmt(x.unitWeight, 1)}</td></tr>`).join("")}
@@ -691,14 +693,14 @@
                     return `<tr class="pr-notfound">
                         <td class="pr-c pr-blue">未排板</td><td class="pr-c">${n}</td>
                         <td class="pr-c">${esc(r.item)}</td><td class="pr-c">${esc(r.code)}</td>
-                        <td>${esc(r.name)}</td><td class="pr-c pr-check">○</td>
+                        <td>${esc(r.name)}</td><td class="pr-c pr-check"><span class="pr-box"></span></td>
                         <td class="pr-c pr-blue">無產品資料</td>
                         <td class="pr-c"><b>${fmt(r.origQty, 0)}${esc(r.originUnit)}</b></td></tr>`;
                 }
                 return `<tr>
                     <td class="pr-c"><b><u>${esc(pallets.join(", "))}</u></b></td><td class="pr-c">${n}</td>
                     <td class="pr-c">${esc(r.item)}</td><td class="pr-c">${esc(r.code)}</td>
-                    <td>${esc(r.name)}</td><td class="pr-c pr-check">○</td>
+                    <td>${esc(r.name)}</td><td class="pr-c pr-check"><span class="pr-box"></span></td>
                     <td class="pr-c"><b>${esc(r.pickText)}</b></td>
                     <td class="pr-c"><b>${fmt(r.origQty, 0)}${esc(r.originUnit)}</b></td></tr>`;
             }).join("");
@@ -728,13 +730,13 @@
                     const subs = (segByItem.get(r.code + "|" + r.item) || []).map((x) => `<tr class="pr-sub">
                         <td></td><td></td><td></td><td></td>
                         <td>　└▶ 效期：${esc(formatExpiryDate(x.expiry, fmtExp))}</td>
-                        <td class="pr-c pr-check">○</td>
+                        <td class="pr-c pr-check"><span class="pr-box"></span></td>
                         <td class="pr-c"><b>${esc(x.pickText)}</b></td>
                         <td class="pr-c"><b>${esc(x.orderText)}</b></td></tr>`).join("");
                     return `<tr>
                         <td class="pr-c"><b><u>${p.no}</u></b></td><td class="pr-c">${n}</td>
                         <td class="pr-c">${esc(r.item)}</td><td class="pr-c">${esc(r.code)}</td>
-                        <td>${esc(r.name)}</td><td class="pr-c pr-check">○</td>
+                        <td>${esc(r.name)}</td><td class="pr-c pr-check"><span class="pr-box"></span></td>
                         <td class="pr-c">${fmt(r.shipQty, 1).replace(/\.0$/, "")}${esc(r.shipUnit)}</td>
                         <td class="pr-c">${fmt(r.origQty, 0)}${esc(r.originUnit)}</td></tr>` + subs;
                 }).join("");
@@ -743,7 +745,7 @@
                 return `<tr class="pr-notfound">
                     <td class="pr-c pr-blue">未分板</td><td class="pr-c">${n}</td>
                     <td class="pr-c">${esc(r.item)}</td><td class="pr-c">${esc(r.code)}</td>
-                    <td>${esc(r.name)}</td><td class="pr-c pr-check">○</td>
+                    <td>${esc(r.name)}</td><td class="pr-c pr-check"><span class="pr-box"></span></td>
                     <td class="pr-c pr-blue">無產品資料</td>
                     <td class="pr-c"><b>${fmt(r.origQty, 0)}${esc(r.originUnit)}</b></td></tr>`;
             }).join("");
