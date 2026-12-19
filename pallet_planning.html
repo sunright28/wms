@@ -297,14 +297,14 @@
 
         <details class="bg-slate-800 p-5 rounded-2xl border border-slate-700/60">
             <summary id="box-title" class="cursor-pointer text-sm font-bold text-slate-300">盒裝出貨產品設定（載入中，點此展開／收起）</summary>
-            <div class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+            <div class="mt-3 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
                 <div class="overflow-x-auto rounded-xl border border-slate-700/70">
                     <table class="w-full text-sm text-slate-200">
                         <thead>
                             <tr class="h-11 bg-slate-900/80 text-left text-slate-300">
-                                <th class="px-4 font-bold">關鍵字</th>
-                                <th class="w-28 px-4 font-bold">每盒包數</th>
-                                <th class="w-40 px-4 font-bold">操作</th>
+                                <th class="px-3 font-bold">關鍵字</th>
+                                <th class="w-24 px-3 font-bold whitespace-nowrap">每盒包數</th>
+                                <th class="w-36 px-3 font-bold">操作</th>
                             </tr>
                         </thead>
                         <tbody id="box-list-left">
@@ -316,13 +316,27 @@
                     <table class="w-full text-sm text-slate-200">
                         <thead>
                             <tr class="h-11 bg-slate-900/80 text-left text-slate-300">
-                                <th class="px-4 font-bold">關鍵字</th>
-                                <th class="w-28 px-4 font-bold">每盒包數</th>
-                                <th class="w-40 px-4 font-bold">操作</th>
+                                <th class="px-3 font-bold">關鍵字</th>
+                                <th class="w-24 px-3 font-bold whitespace-nowrap">每盒包數</th>
+                                <th class="w-36 px-3 font-bold">操作</th>
                             </tr>
                         </thead>
                         <tbody id="box-list-right">
                             <tr class="h-14"><td colspan="3" class="px-4 text-slate-400">載入中...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="overflow-x-auto rounded-xl border border-slate-700/70">
+                    <table class="w-full text-sm text-slate-200">
+                        <thead>
+                            <tr class="h-11 bg-slate-900/80 text-left text-slate-300">
+                                <th class="px-3 font-bold">關鍵字</th>
+                                <th class="w-24 px-3 font-bold whitespace-nowrap">每盒包數</th>
+                                <th class="w-36 px-3 font-bold">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="box-list-third">
+                            <tr class="h-14"><td colspan="3" class="px-3 text-slate-400">載入中...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -433,28 +447,29 @@
         const canMaintainBox = () => ["hung", "wen", "120404"].includes(String(profile?.username || "").trim().toLowerCase());
         function renderBoxList() {
             $("box-title").textContent = `盒裝出貨產品設定（共 ${boxList.length} 項，點此展開／收起）`;
-            const half = Math.ceil(boxList.length / 2);
+            const perCol = Math.ceil(boxList.length / 3);
             const renderRows = (items, offset) => items.length ? items.map((b, j) => {
                 const i = offset + j;
                 const zebra = i % 2 ? "bg-slate-900/45" : "bg-slate-800";
                 if (boxEditingId === b.id) return `
                 <tr class="h-14 ${zebra}">
-                    <td class="px-4 py-2"><input data-box-edit-keyword="${b.id}" type="text" value="${esc(b.keyword)}" class="w-full bg-slate-900 border border-amber-500/70 rounded-xl px-3 py-2"></td>
-                    <td class="px-4 py-2"><input data-box-edit-packs="${b.id}" type="number" min="1" step="1" value="${esc(b.packs_per_box)}" class="w-full bg-slate-900 border border-amber-500/70 rounded-xl px-3 py-2"></td>
-                    <td class="px-4 py-2 whitespace-nowrap">
-                        <button data-box-save="${b.id}" class="bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-black px-4 py-2 rounded-xl cursor-pointer">存檔</button>
-                        <button data-box-cancel class="ml-2 bg-slate-700 hover:bg-slate-600 text-slate-100 font-bold px-4 py-2 rounded-xl cursor-pointer">取消</button>
+                    <td class="px-3 py-2"><input data-box-edit-keyword="${b.id}" type="text" value="${esc(b.keyword)}" class="w-full bg-slate-900 border border-amber-500/70 rounded-xl px-3 py-2"></td>
+                    <td class="px-3 py-2"><input data-box-edit-packs="${b.id}" type="number" min="1" step="1" value="${esc(b.packs_per_box)}" class="w-full bg-slate-900 border border-amber-500/70 rounded-xl px-3 py-2"></td>
+                    <td class="px-3 py-2 whitespace-nowrap">
+                        <button data-box-save="${b.id}" class="bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-black px-3 py-2 rounded-xl cursor-pointer">存檔</button>
+                        <button data-box-cancel class="ml-2 bg-slate-700 hover:bg-slate-600 text-slate-100 font-bold px-3 py-2 rounded-xl cursor-pointer">取消</button>
                     </td>
                 </tr>`;
                 return `
                 <tr class="h-14 ${zebra}">
-                    <td class="px-4 font-bold">${esc(b.keyword)}</td>
-                    <td class="px-4">${esc(b.packs_per_box)} 包/盒</td>
-                    <td class="px-4">${canMaintainBox() ? `<button data-box-edit="${b.id}" class="bg-slate-700 hover:bg-slate-600 text-slate-100 font-bold px-5 py-2 rounded-xl cursor-pointer">編輯</button>` : ""}</td>
+                    <td class="px-3 font-bold">${esc(b.keyword)}</td>
+                    <td class="px-3">${esc(b.packs_per_box)} 包/盒</td>
+                    <td class="px-3">${canMaintainBox() ? `<button data-box-edit="${b.id}" class="bg-slate-700 hover:bg-slate-600 text-slate-100 font-bold px-4 py-2 rounded-xl cursor-pointer">編輯</button>` : ""}</td>
                 </tr>`;
-            }).join("") : `<tr class="h-14"><td colspan="3" class="px-4 text-slate-400">尚無設定</td></tr>`;
-            $("box-list-left").innerHTML = renderRows(boxList.slice(0, half), 0);
-            $("box-list-right").innerHTML = renderRows(boxList.slice(half), half);
+            }).join("") : `<tr class="h-14"><td colspan="3" class="px-3 text-slate-400">尚無設定</td></tr>`;
+            $("box-list-left").innerHTML = renderRows(boxList.slice(0, perCol), 0);
+            $("box-list-right").innerHTML = renderRows(boxList.slice(perCol, perCol * 2), perCol);
+            $("box-list-third").innerHTML = renderRows(boxList.slice(perCol * 2), perCol * 2);
             document.querySelectorAll("[data-box-edit]").forEach((btn) => {
                 btn.onclick = () => { boxEditingId = Number(btn.dataset.boxEdit); renderBoxList(); document.querySelector(`[data-box-edit-keyword="${boxEditingId}"]`)?.focus(); };
             });
@@ -480,7 +495,7 @@
         async function loadBoxList() {
             const { data, error } = await supabase.from("pallet_box_products")
                 .select("id,keyword,packs_per_box,is_active").order("id");
-            if (error) { $("box-list-left").innerHTML = `<tr class="h-14"><td colspan="3" class="px-4 text-rose-300">盒裝設定載入失敗：${esc(error.message)}</td></tr>`; $("box-list-right").innerHTML = ""; return; }
+            if (error) { $("box-list-left").innerHTML = `<tr class="h-14"><td colspan="3" class="px-4 text-rose-300">盒裝設定載入失敗：${esc(error.message)}</td></tr>`; $("box-list-right").innerHTML = ""; $("box-list-third").innerHTML = ""; return; }
             boxList = data || [];
             renderBoxList();
         }
