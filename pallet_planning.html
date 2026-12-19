@@ -296,20 +296,35 @@
         </details>
 
         <details class="bg-slate-800 p-5 rounded-2xl border border-slate-700/60">
-            <summary class="cursor-pointer text-sm font-bold text-slate-300">盒裝出貨產品設定（資料庫 pallet_box_products，點此展開／收起）</summary>
-            <div class="space-y-3 mt-3">
-            <div id="box-list" class="text-sm text-slate-300">載入中...</div>
-            <div id="box-admin" class="hidden flex flex-wrap gap-2 items-end">
-                <label class="text-sm">關鍵字
-                    <input id="box-keyword" type="text" class="mt-1 block bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
-                </label>
-                <label class="text-sm">每盒包數
-                    <input id="box-packs" type="number" min="1" class="mt-1 block w-28 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
-                </label>
-                <button id="box-add" class="bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-black px-4 py-2.5 rounded-xl cursor-pointer">新增/更新</button>
-                <span class="text-xs text-slate-400">測試期僅設計人員 hung、wen、120404 可維護；停用請點清單中的停用。</span>
+            <summary id="box-title" class="cursor-pointer text-sm font-bold text-slate-300">盒裝出貨產品設定（載入中，點此展開／收起）</summary>
+            <div class="mt-3 overflow-x-auto rounded-xl border border-slate-700/70">
+                <table class="w-full text-sm text-slate-200">
+                    <thead>
+                        <tr class="h-11 bg-slate-900/80 text-left text-slate-300">
+                            <th class="px-4 font-bold">關鍵字</th>
+                            <th class="w-36 px-4 font-bold">每盒包數</th>
+                            <th class="w-44 px-4 font-bold">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="box-list">
+                        <tr class="h-14"><td colspan="3" class="px-4 text-slate-400">載入中...</td></tr>
+                    </tbody>
+                    <tfoot id="box-admin" class="hidden">
+                        <tr class="h-16 border-t border-slate-700 bg-slate-900/50">
+                            <td class="px-4 py-2">
+                                <input id="box-keyword" type="text" placeholder="新增關鍵字" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
+                            </td>
+                            <td class="px-4 py-2">
+                                <input id="box-packs" type="number" min="1" step="1" placeholder="包數" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
+                            </td>
+                            <td class="px-4 py-2">
+                                <button id="box-add" class="bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-black px-5 py-2.5 rounded-xl cursor-pointer">新增</button>
+                            </td>
+                        </tr>
+                    </tfoot>
+                </table>
             </div>
-            </div>
+            <p class="mt-2 text-xs text-slate-400">測試期僅設計人員 hung、wen、120404 可維護。</p>
         </details>
         <p class="text-center text-[11px] text-slate-600 font-mono">Pallet Planning <span data-wms-version></span> | © 2026 WMS Control.</p>
     </div>
@@ -323,7 +338,7 @@
         const $ = (id) => document.getElementById(id);
         const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
         const fmt = (n, d = 2) => Number(n || 0).toFixed(d);
-        let profile = null, boxList = [], selectedFile = null, selectedSha256 = null, lastPlan = null, lastLotRows = null, lastItemCount = 0, lastConverted = null, lastWarnings = [], lastMeta = null, autoPlanSnapshot = null, vizSelected = null;
+        let profile = null, boxList = [], boxEditingId = null, selectedFile = null, selectedSha256 = null, lastPlan = null, lastLotRows = null, lastItemCount = 0, lastConverted = null, lastWarnings = [], lastMeta = null, autoPlanSnapshot = null, vizSelected = null;
 
         function findCol(headers, keys) {
             const norm = headers.map((h) => String(h ?? "").replace(/\s/g, "").toLowerCase());
@@ -395,25 +410,55 @@
             }
             return map;
         }
-        async function loadBoxList() {
-            const { data, error } = await supabase.from("pallet_box_products")
-                .select("id,keyword,packs_per_box,is_active").order("id");
-            if (error) { $("box-list").textContent = "盒裝設定載入失敗：" + error.message; return; }
-            boxList = data || [];
-            $("box-list").innerHTML = boxList.length ? boxList.map((b) => `
-                <span class="inline-flex items-center gap-2 bg-slate-900/60 border border-slate-700 rounded-full px-3 py-1.5 mr-2 mb-2 ${b.is_active ? "" : "opacity-40"}">
-                    ${esc(b.keyword)}：${b.packs_per_box} 包/盒${b.is_active ? "" : "（停用）"}
-                    ${profile?.role === "admin" ? `<button data-toggle="${b.id}" data-active="${b.is_active}" class="text-amber-400 underline cursor-pointer">${b.is_active ? "停用" : "啟用"}</button>` : ""}
-                </span>`).join("") : "尚無設定";
-            document.querySelectorAll("[data-toggle]").forEach((btn) => {
+        const canMaintainBox = () => ["hung", "wen", "120404"].includes(String(profile?.username || "").trim().toLowerCase());
+        function renderBoxList() {
+            $("box-title").textContent = `盒裝出貨產品設定（共 ${boxList.length} 項，點此展開／收起）`;
+            $("box-list").innerHTML = boxList.length ? boxList.map((b, i) => {
+                const zebra = i % 2 ? "bg-slate-900/45" : "bg-slate-800";
+                if (boxEditingId === b.id) return `
+                <tr class="h-14 ${zebra}">
+                    <td class="px-4 py-2"><input data-box-edit-keyword="${b.id}" type="text" value="${esc(b.keyword)}" class="w-full bg-slate-900 border border-amber-500/70 rounded-xl px-3 py-2"></td>
+                    <td class="px-4 py-2"><input data-box-edit-packs="${b.id}" type="number" min="1" step="1" value="${esc(b.packs_per_box)}" class="w-full bg-slate-900 border border-amber-500/70 rounded-xl px-3 py-2"></td>
+                    <td class="px-4 py-2 whitespace-nowrap">
+                        <button data-box-save="${b.id}" class="bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-black px-4 py-2 rounded-xl cursor-pointer">存檔</button>
+                        <button data-box-cancel class="ml-2 bg-slate-700 hover:bg-slate-600 text-slate-100 font-bold px-4 py-2 rounded-xl cursor-pointer">取消</button>
+                    </td>
+                </tr>`;
+                return `
+                <tr class="h-14 ${zebra}">
+                    <td class="px-4 font-bold">${esc(b.keyword)}</td>
+                    <td class="px-4">${esc(b.packs_per_box)} 包/盒</td>
+                    <td class="px-4">${canMaintainBox() ? `<button data-box-edit="${b.id}" class="bg-slate-700 hover:bg-slate-600 text-slate-100 font-bold px-5 py-2 rounded-xl cursor-pointer">編輯</button>` : ""}</td>
+                </tr>`;
+            }).join("") : `<tr class="h-14"><td colspan="3" class="px-4 text-slate-400">尚無設定</td></tr>`;
+            document.querySelectorAll("[data-box-edit]").forEach((btn) => {
+                btn.onclick = () => { boxEditingId = Number(btn.dataset.boxEdit); renderBoxList(); document.querySelector(`[data-box-edit-keyword="${boxEditingId}"]`)?.focus(); };
+            });
+            document.querySelectorAll("[data-box-cancel]").forEach((btn) => {
+                btn.onclick = () => { boxEditingId = null; renderBoxList(); };
+            });
+            document.querySelectorAll("[data-box-save]").forEach((btn) => {
                 btn.onclick = async () => {
+                    const id = Number(btn.dataset.boxSave);
+                    const keyword = document.querySelector(`[data-box-edit-keyword="${id}"]`)?.value.trim() || "";
+                    const packs = Number(document.querySelector(`[data-box-edit-packs="${id}"]`)?.value) || 0;
+                    if (!keyword || !Number.isInteger(packs) || packs <= 0) { showBanner("請填關鍵字與正整數每盒包數", "error"); return; }
+                    btn.disabled = true;
                     const { error } = await supabase.from("pallet_box_products")
-                        .update({ is_active: btn.dataset.active !== "true", updated_at: new Date().toISOString() })
-                        .eq("id", btn.dataset.toggle);
-                    if (error) showBanner("更新失敗：" + error.message, "error");
+                        .update({ keyword, packs_per_box: packs, is_active: true, updated_at: new Date().toISOString() })
+                        .eq("id", id);
+                    if (error) { btn.disabled = false; showBanner("儲存失敗：" + error.message, "error"); return; }
+                    boxEditingId = null;
                     await loadBoxList();
                 };
             });
+        }
+        async function loadBoxList() {
+            const { data, error } = await supabase.from("pallet_box_products")
+                .select("id,keyword,packs_per_box,is_active").order("id");
+            if (error) { $("box-list").innerHTML = `<tr class="h-14"><td colspan="3" class="px-4 text-rose-300">盒裝設定載入失敗：${esc(error.message)}</td></tr>`; return; }
+            boxList = data || [];
+            renderBoxList();
         }
 
         function render(plan, lotRows, warnings, meta) {
@@ -737,7 +782,7 @@
                 return;
             }
             $("user-display").innerText = `${profile.display_name || CURRENT_USER_NAME} (${profile.role})`;
-            if (["hung", "wen", "120404"].includes(String(profile.username || "").trim().toLowerCase())) $("box-admin").classList.remove("hidden");
+            if (canMaintainBox()) $("box-admin").classList.remove("hidden");
             await loadBoxList();
 
             const input = $("order-file"), drop = $("drop");
@@ -1213,7 +1258,7 @@
             $("box-add").addEventListener("click", async () => {
                 const keyword = $("box-keyword").value.trim();
                 const packs = Number($("box-packs").value) || 0;
-                if (!keyword || packs <= 0) { showBanner("請填關鍵字與每盒包數", "error"); return; }
+                if (!keyword || !Number.isInteger(packs) || packs <= 0) { showBanner("請填關鍵字與正整數每盒包數", "error"); return; }
                 const { error } = await supabase.from("pallet_box_products")
                     .upsert({ keyword, packs_per_box: packs, is_active: true, updated_at: new Date().toISOString() }, { onConflict: "keyword" });
                 if (error) { showBanner("儲存失敗：" + error.message, "error"); return; }
