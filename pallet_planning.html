@@ -15,6 +15,9 @@
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <style>
         #print-root { display: none; }
+        #drop.compact { padding-top: .5rem; padding-bottom: .5rem; }
+        #drop.compact .drop-main, #drop.compact .drop-hint { display: none; }
+        #drop.compact #selected { margin-top: 0; }
         .viz-pallet { min-height: 190px; }
         .viz-items { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; min-height: 132px; }
         .viz-item { border: 1px solid rgba(15,23,42,.45); border-radius: 8px; padding: 5px 7px; cursor: grab; touch-action: none; user-select: none;
@@ -197,10 +200,10 @@
             <!-- 版面：拖檔框半寬 | 五個資訊欄 | 排板預覽按鈕；窄螢幕自動堆疊 -->
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
             <div class="lg:col-span-6 flex">
-            <label id="drop" for="order-file" class="flex w-full flex-col items-center justify-center border-2 border-dashed border-amber-400/70 hover:border-amber-300 bg-amber-500/10 hover:bg-amber-500/20 rounded-2xl py-8 px-4 text-center cursor-pointer">
-                <i class="fa-solid fa-file-excel text-4xl text-amber-400 block mb-2"></i>
-                <span class="block text-xl font-black text-amber-300">點此選擇訂單檔案</span>
-                <span class="block text-sm text-slate-300 mt-1">或把訂單 .xls / .xlsx 拖放到這裡（工作表1 訂單、工作表2 效期）</span>
+            <label id="drop" for="order-file" class="flex w-full flex-col items-center justify-center border-2 border-dashed border-amber-400/70 hover:border-amber-300 bg-amber-500/10 hover:bg-amber-500/20 rounded-2xl py-4 px-4 text-center cursor-pointer">
+                <i class="drop-main fa-solid fa-file-excel text-2xl text-amber-400 block mb-1"></i>
+                <span class="drop-main block text-lg font-black text-amber-300">點此選擇訂單檔案</span>
+                <span class="drop-hint block text-sm text-slate-300 mt-1">或把訂單 .xls / .xlsx 拖放到這裡（工作表1 訂單、工作表2 效期）</span>
                 <span id="selected" class="block text-base font-bold text-emerald-300 mt-3 break-all">尚未選擇檔案</span>
             </label>
             </div>
@@ -213,6 +216,9 @@
                 <label class="block">出貨日期（MMDD）
                     <input id="ship-date" type="text" maxlength="4" class="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 font-mono">
                 </label>
+                <details class="col-span-2">
+                    <summary class="cursor-pointer font-bold text-slate-300 py-1">參數（每板容積／併板超載／效期預警）</summary>
+                    <div class="grid grid-cols-3 gap-3 mt-2">
                 <label class="block">每板容積（才）
                     <input id="p-std" type="number" value="55" min="1" step="0.5" class="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
                 </label>
@@ -222,13 +228,18 @@
                 <label class="block">效期預警（天）
                     <input id="p-warn" type="number" value="30" min="0" step="1" class="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
                 </label>
+                    </div>
+                </details>
             </div>
             <div class="lg:col-span-2 flex">
                 <button id="btn-plan" class="w-full min-h-16 bg-amber-500 hover:bg-amber-400 text-slate-900 text-lg font-black px-3 py-3.5 rounded-xl cursor-pointer disabled:opacity-40" disabled>開始排板預覽</button>
             </div>
             </div>
             <div id="precheck" class="hidden rounded-2xl border px-4 py-3 text-base font-bold"></div>
-            <p id="status" class="text-2xl font-black text-amber-300"></p>
+            <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+                <p id="status" class="text-2xl font-black text-amber-300"></p>
+                <div id="summary" class="hidden text-sm"></div>
+            </div>
         </div>
 
         <div id="warnings" class="hidden bg-rose-500/10 border border-rose-500/40 rounded-2xl p-4 text-sm text-rose-200 space-y-1"></div>
@@ -247,8 +258,6 @@
                     <button id="btn-reset-plan" class="flex-1 bg-slate-700 hover:bg-slate-600 text-slate-100 text-base font-black px-4 py-3 rounded-xl cursor-pointer">重置為自動排板</button>
                 </div>
             </div>
-            <!-- 摘要列：提醒及按鈕列下方、每板區塊上方 -->
-            <div id="summary" class="hidden text-sm bg-slate-900/50 border border-slate-700/60 rounded-xl px-4 py-2"></div>
             <p id="write-result" class="hidden text-sm"></p>
             <p id="viz-detail" class="text-sm font-bold text-sky-300"></p>
             <div id="viz-pallets" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
@@ -281,10 +290,14 @@
                 </div>
                 <p class="text-xs text-slate-400">列印視窗可選印表機或「另存為 PDF」；寫入前後皆可列印。</p>
             </div>
-        <div id="result" class="space-y-5"></div>
+        <details id="result-wrap" class="hidden bg-slate-800 rounded-2xl border border-slate-700/60 p-5">
+            <summary class="cursor-pointer text-base font-black text-amber-300">預覽清單（點此展開／收起）</summary>
+            <div id="result" class="space-y-5 mt-4"></div>
+        </details>
 
-        <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700/60 space-y-3">
-            <h2 class="text-sm font-bold text-slate-300">盒裝出貨產品設定（資料庫 pallet_box_products）</h2>
+        <details class="bg-slate-800 p-5 rounded-2xl border border-slate-700/60">
+            <summary class="cursor-pointer text-sm font-bold text-slate-300">盒裝出貨產品設定（資料庫 pallet_box_products，點此展開／收起）</summary>
+            <div class="space-y-3 mt-3">
             <div id="box-list" class="text-sm text-slate-300">載入中...</div>
             <div id="box-admin" class="hidden flex flex-wrap gap-2 items-end">
                 <label class="text-sm">關鍵字
@@ -296,7 +309,8 @@
                 <button id="box-add" class="bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-black px-4 py-2.5 rounded-xl cursor-pointer">新增/更新</button>
                 <span class="text-xs text-slate-400">測試期僅設計人員 hung、wen、120404 可維護；停用請點清單中的停用。</span>
             </div>
-        </div>
+            </div>
+        </details>
         <p class="text-center text-[11px] text-slate-600 font-mono">Pallet Planning <span data-wms-version></span> | © 2026 WMS Control.</p>
     </div>
 
@@ -412,6 +426,7 @@
             const totalCubic = plan.pallets.reduce((s, p) => s + p.cubic, 0);
             const totalWeight = plan.pallets.reduce((s, p) => s + p.weight, 0);
             $("summary").classList.remove("hidden");
+            $("result-wrap").classList.remove("hidden");
             $("summary").innerHTML = `
                 <div class="flex flex-wrap gap-x-6 gap-y-2">
                     <span>廠商：<b>${esc(meta.vendor || "（未填）")}</b></span>
@@ -729,6 +744,7 @@
             const pick = (file) => {
                 if (!file) return;
                 selectedFile = file;
+                drop.classList.add("compact");
                 selectedSha256 = null;
                 $("selected").textContent = `${file.name}（${(file.size / 1024).toFixed(1)} KB）指紋計算中...`;
                 sha256Hex(file).then((hex) => {
@@ -744,6 +760,7 @@
                 $("btn-plan").disabled = false;
                 lastPlan = null; lastLotRows = null; lastConverted = null; autoPlanSnapshot = null; vizSelected = null; $("visual").classList.add("hidden");
                 $("print-controls").classList.add("hidden");
+                $("result-wrap").classList.add("hidden");
                 $("btn-write").classList.add("hidden");
                 $("btn-write").disabled = true;
                 $("write-result").classList.add("hidden");
