@@ -190,11 +190,21 @@ export function seriesName(name) {
   return "ZZZ_NONE";
 }
 
-// 每板品項依每箱重量（重/箱）由大到小排序：重的放下方、先撿重箱。
+// 每板品項依實際放置單位重量由大到小排序：重的放下方、先撿重的。
+// 有整箱（總包數達一箱）用每箱重；盒裝品不滿一箱用每盒重；
+// 袋裝用每袋重；散包不滿一箱用每包重。
 // 同重維持原序（stable，明確帶索引不依賴引擎排序穩定性）。
-export function cartonWeight(r) {
-  return Number(r?.weightPerCarton ?? r?.unitWeight) || 0;
+export function sortWeight(r) {
+  if (!r) return 0;
+  const wCarton = Number(r.weightPerCarton ?? r.unitWeight) || 0;
+  const packsPerCarton = Number(r.packsPerCarton) || 1;
+  const totalPacks = Number(r.totalPacks) || 0;
+  if (totalPacks >= packsPerCarton) return wCarton;
+  if (r.shipUnit === "盒") return Number(r.unitWeight) || 0;
+  if (r.shipUnit === "袋") return Number(r.unitWeight) || 0;
+  return packsPerCarton > 0 ? wCarton / packsPerCarton : wCarton;
 }
+export function cartonWeight(r) { return sortWeight(r); }
 export function sortItemsByCartonWeight(items) {
   return (items || [])
     .map((r, i) => [r, i])
