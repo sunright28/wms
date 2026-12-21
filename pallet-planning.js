@@ -91,8 +91,9 @@ export function convertItem(order, product, boxList) {
 
   let pickText = "", pieces = 0;
   if (/^A/i.test(base.code) || originUnit === "KG") {
-    pickText = `${Math.round(shipQty)}袋`;
-    pieces = shipQty > 0 ? Math.ceil(shipQty) : 0;
+    // 袋數無條件進位（至少 1 袋），與列印/寫入 segmentPick 一致
+    pieces = shipQty > 0 ? Math.max(1, Math.ceil(shipQty - 1e-9)) : 0;
+    pickText = `${pieces}袋`;
   } else if (shipUnit === "袋") {
     const bags = Math.floor(totalPacks + 0.0001);
     pickText = `${bags}袋`; pieces = bags;
@@ -250,14 +251,19 @@ export function planPallets(converted, params = {}) {
         while (remEq > 0.001) {
           if (fullTotal > 0.001) {
             let take = Math.min(remEq, fullTotal, std);
+            // 分板後撿貨文字依該板實際包數重算，不沿用整單 pickText
+            const segPacks = r.eqCarton > 0 ? (Number(r.totalPacks) || 0) * take / r.eqCarton : 0;
+            const segPick = segmentPick(r, segPacks);
             pallets.push({
               no: palletNo, kind: "整板",
-              items: [{ ...r, shipQty: Math.round(take * ratioS * 10) / 10, origQty: Math.round(take * ratioO * 10) / 10, remark: "整板" }],
+              items: [{ ...r, shipQty: Math.round(take * ratioS * 10) / 10, origQty: Math.round(take * ratioO * 10) / 10, pickText: segPick.text, pieces: segPick.pieces, remark: "整板" }],
             });
             remEq -= take; fullTotal -= take; accu += take;
             if (accu >= std * 0.99 || fullTotal <= 0) { palletNo++; accu = 0; }
           } else {
-            mixed.push({ ...r, shipQty: Math.round(remEq * ratioS * 10) / 10, origQty: Math.round(remEq * ratioO * 10) / 10 });
+            const segPacks = r.eqCarton > 0 ? (Number(r.totalPacks) || 0) * remEq / r.eqCarton : 0;
+            const segPick = segmentPick(r, segPacks);
+            mixed.push({ ...r, shipQty: Math.round(remEq * ratioS * 10) / 10, origQty: Math.round(remEq * ratioO * 10) / 10, pickText: segPick.text, pieces: segPick.pieces });
             remEq = 0;
           }
         }
@@ -373,13 +379,14 @@ export function cartonBarcode(barcode, packsPerCarton) {
 // 依該效期列包數 takePacks 換算撿貨文字與件數（Excel finalG/pieceValue）
 function segmentPick(row, takePacks) {
   const pPerB = Number(row.packsPerCarton) || 0;
-  if (row.shipUnit === "袋") {
-    const bags = pPerB > 0 ? takePacks / pPerB : takePacks;
-    return { text: `${Math.round(bags)}袋`, pieces: Math.max(1, Math.ceil(bags)) };
-  }
-  if (/^A/i.test(row.code)) {
-    const bags = pPerB > 0 ? takePacks / pPerB : 0;
-    return { text: `${Math.round(bags)}袋`, pieces: Math.ceil(bags) };
+  if (row.shipUnit === "袋" || /^A/i.test(row.code)) {
+    // A 原料以包/袋訂購時 1 包即 1 袋；以 KG 訂購才除以每袋公斤數。
+    // 袋數無條件進位、至少 1 袋，與畫面 convertItem 一致（避免 1/25 變 0 袋）。
+    const bagsRaw = (/^A/i.test(row.code) && row.originUnit !== "KG")
+      ? takePacks
+      : (pPerB > 0 ? takePacks / pPerB : takePacks);
+    const bags = bagsRaw > 0 ? Math.max(1, Math.ceil(bagsRaw - 1e-9)) : 0;
+    return { text: `${bags}袋`, pieces: bags };
   }
   const packsPerBox = Number(row.packsPerBox) || 0;
   if (packsPerBox > 0 && pPerB > 0) {
