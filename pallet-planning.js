@@ -280,9 +280,60 @@ export function planPallets(converted, params = {}) {
     else merged.push(p);
   }
 
+  // 階段二前：整板開放併入散品（先併板再開新板）。
+  // 只有併入整板後能少開一板併板時才併，否則維持原分配，
+  // 不拆品項、加入後不超過併板上限 cap、不造成其他品項多開板。
+  let totalLoose = mixed.reduce((s, r) => s + r.shipQty * r.unitCubic, 0);
+  let looseNeeded = totalLoose > 0 ? Math.ceil(totalLoose / cap) : 0;
+  const fullPallets = merged.filter((p) => p.kind === "整板");
+  if (fullPallets.length && looseNeeded > 0) {
+    const cubicOfP = (p) => p.items.reduce((s, r) => s + r.shipQty * r.unitCubic, 0);
+    const spares0 = fullPallets.map((p) => cap - cubicOfP(p));
+    const maxSpare = Math.max(...spares0);
+    // 併入量至少達 threshold，剩餘散品才裝得進 looseNeeded-1 板
+    const threshold = totalLoose - (looseNeeded - 1) * cap;
+    const candidates = mixed
+      .filter((r) => r.shipQty * r.unitCubic <= maxSpare + 1e-9)
+      .sort((a, b) => {
+        const sa = seriesName(a.name) === "ZZZ_NONE" ? 0 : 1;
+        const sb = seriesName(b.name) === "ZZZ_NONE" ? 0 : 1;
+        return sa - sb || b.shipQty * b.unitCubic - a.shipQty * a.unitCubic;
+      });
+    const suffix = new Array(candidates.length + 1).fill(0);
+    for (let i = candidates.length - 1; i >= 0; i--)
+      suffix[i] = suffix[i + 1] + candidates[i].shipQty * candidates[i].unitCubic;
+    let found = null, nodes = 0;
+    const dfs = (i, spares, chosen, chosenCubic) => {
+      if (found || ++nodes > 200000) return;
+      if (chosenCubic >= threshold - 1e-9) { found = [...chosen]; return; }
+      if (i >= candidates.length || chosenCubic + suffix[i] < threshold - 1e-9) return;
+      const r = candidates[i], need = r.shipQty * r.unitCubic;
+      const tried = new Set();
+      for (let j = 0; j < spares.length; j++) {
+        if (spares[j] < need - 1e-9 || tried.has(spares[j])) continue;
+        tried.add(spares[j]);
+        spares[j] -= need;
+        chosen.push([r, fullPallets[j]]);
+        dfs(i + 1, spares, chosen, chosenCubic + need);
+        chosen.pop();
+        spares[j] += need;
+        if (found) return;
+      }
+      dfs(i + 1, spares, chosen, chosenCubic);
+    };
+    if (threshold > 0 && suffix[0] >= threshold - 1e-9) dfs(0, [...spares0], [], 0);
+    if (found) {
+      for (const [r, target] of found) {
+        const s = seriesName(r.name);
+        target.items.push({ ...r, remark: s === "ZZZ_NONE" ? "散貨混板" : `-${s}` });
+        mixed.splice(mixed.indexOf(r), 1);
+      }
+      totalLoose = mixed.reduce((s, r) => s + r.shipQty * r.unitCubic, 0);
+      looseNeeded = totalLoose > 0 ? Math.ceil(totalLoose / cap) : 0;
+    }
+  }
+
   // 階段二：併板板數
-  const totalLoose = mixed.reduce((s, r) => s + r.shipQty * r.unitCubic, 0);
-  const looseNeeded = totalLoose > 0 ? Math.ceil(totalLoose / cap) : 0;
 
   if (looseNeeded > 0) {
     const sorted = [...mixed].sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
@@ -336,6 +387,50 @@ export function planPallets(converted, params = {}) {
     }
     merged.push(...loosePallets.filter((p) => p.items.length));
   }
+
+  // 階段三：整板開放併入散品。散品先照原規則分配，再嘗試把一整板
+  // 併板品項整批移入其他板（整板優先），加入後不超過併板上限 cap；
+  // 成功才移動並少開一板，失敗維持原分配，不拆品項、不增加板數。
+  const cubicOf = (p) => p.items.reduce((s, r) => s + r.shipQty * r.unitCubic, 0);
+  let eliminated = true;
+  while (eliminated) {
+    eliminated = false;
+    if (!merged.some((p) => p.kind === "整板")) break;
+    const loosePallets = merged
+      .filter((p) => p.kind !== "整板" && p.items.length)
+      .sort((a, b) => cubicOf(a) - cubicOf(b));
+    for (const lp of loosePallets) {
+      const targets = merged.filter((p) => p !== lp);
+      const items = [...lp.items].sort(
+        (a, b) => b.shipQty * b.unitCubic - a.shipQty * a.unitCubic);
+      // 兩種放法都試：整板優先、整體最佳配合；任一成功且有用整板即採用
+      let plan = null;
+      for (const preferFull of [true, false]) {
+        const spare = new Map(targets.map((p) => [p, cap - cubicOf(p)]));
+        const assign = [];
+        let usedFull = false, ok = true;
+        for (const r of items) {
+          const need = r.shipQty * r.unitCubic;
+          const fits = targets.filter((p) => spare.get(p) >= need - 1e-9);
+          if (!fits.length) { ok = false; break; }
+          const fullFits = fits.filter((p) => p.kind === "整板");
+          const pool = preferFull && fullFits.length ? fullFits : fits;
+          const target = pool.reduce((best, p) => (spare.get(p) < spare.get(best) ? p : best));
+          assign.push([r, target]);
+          spare.set(target, spare.get(target) - need);
+          if (target.kind === "整板") usedFull = true;
+        }
+        if (ok && usedFull) { plan = assign; break; }
+      }
+      if (plan) {
+        for (const [r, target] of plan) target.items.push(r);
+        merged.splice(merged.indexOf(lp), 1);
+        eliminated = true;
+        break;
+      }
+    }
+  }
+  merged.forEach((p, i) => { p.no = i + 1; });
 
   for (const p of merged) {
     p.items = sortItemsByCartonWeight(p.items);
