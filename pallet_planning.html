@@ -344,8 +344,15 @@
                     </tbody>
                 </table>
             </div>
-            <p class="mt-2 text-xs text-slate-400">測試期僅設計人員 hung、wen、120404 可維護。</p>
+            <p class="mt-2 text-xs text-slate-400">釋出開關關閉時僅 hung、wen、120404 可用；開啟後 admin/supervisor 皆可排板、寫入、上傳原始檔與維護盒裝設定。</p>
         </details>
+        <div id="release-switch" class="hidden mt-4 rounded-2xl border border-amber-500/40 bg-slate-800/80 p-4 flex items-center justify-between gap-4">
+            <div>
+                <p class="font-black text-amber-300">線上排板釋出開關（僅 hung、wen、120404 可切換）</p>
+                <p id="release-state" class="text-xs text-slate-400 mt-1">讀取中...</p>
+            </div>
+            <button id="release-toggle" class="bg-amber-500 hover:bg-amber-400 text-slate-900 font-black px-6 py-3 rounded-xl cursor-pointer whitespace-nowrap">切換</button>
+        </div>
         <p class="text-center text-[11px] text-slate-600 font-mono">Pallet Planning <span data-wms-version></span> | © 2026 WMS Control.</p>
     </div>
 
@@ -430,7 +437,20 @@
             }
             return map;
         }
-        const canMaintainBox = () => ["hung", "wen", "120404"].includes(String(profile?.username || "").trim().toLowerCase());
+        let releaseOpen = false;
+        const isDesigner = () => ["hung", "wen", "120404"].includes(String(profile?.username || "").trim().toLowerCase());
+        const canMaintainBox = () => isDesigner() || releaseOpen;
+        async function loadReleaseState() {
+            const { data, error } = await supabase.from("app_settings").select("value").eq("key", "pallet_planning_released").maybeSingle();
+            releaseOpen = !error && data?.value === true;
+            return releaseOpen;
+        }
+        function renderReleaseSwitch() {
+            if (!isDesigner()) return;
+            $("release-switch").classList.remove("hidden");
+            $("release-state").textContent = releaseOpen ? "目前：已釋出，admin/supervisor 可用" : "目前：未釋出，僅 hung、wen、120404 可用";
+            $("release-toggle").textContent = releaseOpen ? "關閉釋出" : "開啟釋出";
+        }
         function renderBoxList() {
             $("box-title").textContent = `盒裝出貨產品設定（共 ${boxList.length} 項，點此展開／收起）`;
             const half = Math.ceil(boxList.length / 2);
@@ -799,13 +819,29 @@
         document.addEventListener("DOMContentLoaded", async () => {
             profile = await requireRole(["admin", "supervisor"]);
             if (!profile) return;
-            // 測試期限制（2026-12-17）：排板頁僅設計測試人員 hung、wen、120404 可用，正式上線再放寬 admin/supervisor。
-            if (String(profile.username || "").trim().toLowerCase() !== "hung" && String(profile.username || "").trim().toLowerCase() !== "wen" && String(profile.username || "").trim().toLowerCase() !== "120404") {
-                try { sessionStorage.setItem("wms_flash", JSON.stringify({ message: "測試期僅設計人員可用：棧板排板目前只開放設計測試人員帳號。", kind: "error" })); } catch (e) {}
+            // 釋出開關（2026-12-21）：關=僅 hung/wen/120404；開=admin/supervisor 皆可。
+            await loadReleaseState();
+            if (!isDesigner() && !releaseOpen) {
+                try { sessionStorage.setItem("wms_flash", JSON.stringify({ message: "棧板排板尚未釋出：目前僅開放 hung、wen、120404。", kind: "error" })); } catch (e) {}
                 window.location.href = "index.html";
                 return;
             }
             $("user-display").innerText = `${profile.display_name || CURRENT_USER_NAME} (${profile.role})`;
+            renderReleaseSwitch();
+            $("release-toggle").addEventListener("click", async () => {
+                const next = !releaseOpen;
+                $("release-toggle").disabled = true;
+                const { error } = await supabase.from("app_settings")
+                    .update({ value: next, updated_at: new Date().toISOString(), updated_by: profile.username })
+                    .eq("key", "pallet_planning_released");
+                $("release-toggle").disabled = false;
+                if (error) { showBanner("切換失敗：" + error.message, "error"); return; }
+                releaseOpen = next;
+                renderReleaseSwitch();
+                if (canMaintainBox()) $("box-admin").classList.remove("hidden");
+                renderBoxList();
+                showBanner(next ? "已釋出：admin/supervisor 可用線上排板" : "已關閉釋出：僅 hung、wen、120404 可用", "success");
+            });
             if (canMaintainBox()) $("box-admin").classList.remove("hidden");
             await loadBoxList();
 

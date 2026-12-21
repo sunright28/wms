@@ -183,7 +183,12 @@ window.submitAuth = submitAuth;
 
 // 4. 動態權限選單渲染（與改版前相同；連結不再帶 username / role 網址參數，
 // 子頁一律以登入 session 的 Auth profile 判斷身分）
-function renderMenuByRole(userObject) {
+async function renderMenuByRole(userObject) {
+let palletReleased = false;
+try {
+const { data } = await supabase.from("app_settings").select("value").eq("key", "pallet_planning_released").maybeSingle();
+palletReleased = data?.value === true;
+} catch (e) {}
 const role = userObject.role;
 const container = document.getElementById("dynamic-buttons");
 container.innerHTML = "";
@@ -225,9 +230,10 @@ html: `
 },
 {
 id: 'pallet_planning',
-// 測試期限制（2026-12-17）：僅設計測試人員 hung、wen、120404 顯示，正式上線再放寬 admin/supervisor。
+// 釋出開關（2026-12-21）：關=僅 hung/wen/120404 顯示；開=admin/supervisor 顯示。
 allowedRoles: ['admin', 'supervisor'],
 allowedUsers: ['hung', 'wen', '120404'],
+releaseGate: true,
 html: `
 <a href="pallet_planning.html" class="flex items-center gap-4 bg-slate-800/80 hover:bg-slate-800 p-5 rounded-2xl border border-slate-700/60 shadow-md hover:border-amber-500/50 hover:shadow-amber-900/20 transition-all duration-200 group block">
 <div class="bg-amber-500/10 text-amber-400 p-3 rounded-xl group-hover:scale-110 transition-transform flex items-center justify-center w-11 h-11">
@@ -332,7 +338,7 @@ html: `
 ];
 
 menuItems.forEach(item => {
-if (item.allowedRoles.includes(role) && (!item.allowedUsers || item.allowedUsers.includes(String(userObject.username || '').trim().toLowerCase()))) {
+if (item.allowedRoles.includes(role) && (!item.allowedUsers || item.allowedUsers.includes(String(userObject.username || '').trim().toLowerCase()) || (item.releaseGate && palletReleased))) {
 container.insertAdjacentHTML('beforeend', item.html);
 }
 });
