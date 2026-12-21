@@ -353,7 +353,7 @@
 
     <script type="module">
         import { supabase, requireRole, showBanner, showConfirm } from "./auth-guard.js";
-        import { convertItem, allocateLots, planPallets, parseFileName, buildWritePayload, buildReportData, formatExpiryDate, formatPrintDate, seriesName, sortItemsByCartonWeight, cartonWeight } from "./pallet-planning.js";
+        import { convertItem, allocateLots, planPallets, parseFileName, buildWritePayload, buildReportData, formatExpiryDate, formatPrintDate, seriesName, sortItemsByCartonWeight, cartonWeight } from "./pallet-planning.js?v=20261221-qtyfix";
 
         const $ = (id) => document.getElementById(id);
         const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
