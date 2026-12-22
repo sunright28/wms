@@ -251,6 +251,9 @@ html: `
 {
 id: 'work_list',
 // 工作分類清單（2026-12-19）：僅 hung、wen、120404 顯示，其他帳號看不到。
+// 非排板三人功能隔離（2026-12-22）：歸入獨立「設計測試專區」選單群組，
+// 非三人連群組標題都看不到；頁面本身與 RLS 權限不變。
+group: 'designer',
 allowedRoles: ['admin', 'supervisor', 'user'],
 allowedUsers: ['hung', 'wen', '120404'],
 html: `
@@ -337,11 +340,28 @@ html: `
 }
 ];
 
-menuItems.forEach(item => {
-if (item.allowedRoles.includes(role) && (!item.allowedUsers || item.allowedUsers.includes(String(userObject.username || '').trim().toLowerCase()) || (item.releaseGate && palletReleased))) {
+const visibleItems = menuItems.filter(item =>
+item.allowedRoles.includes(role) && (!item.allowedUsers || item.allowedUsers.includes(String(userObject.username || '').trim().toLowerCase()) || (item.releaseGate && palletReleased))
+);
+// 一般功能先顯示；非排板三人功能（group: 'designer'）隔離成獨立群組，
+// 只有 hung/wen/120404 看得到群組標題與項目，其他帳號完全不渲染。
+visibleItems.filter(item => item.group !== 'designer').forEach(item => {
 container.insertAdjacentHTML('beforeend', item.html);
-}
 });
+const designerItems = visibleItems.filter(item => item.group === 'designer');
+if (designerItems.length) {
+container.insertAdjacentHTML('beforeend', `
+<div class="pt-4">
+<div class="flex items-center gap-2 px-1 pb-2">
+<span class="h-px flex-1 bg-teal-500/30"></span>
+<span class="text-[11px] font-bold tracking-widest text-teal-400"><i class="fa-solid fa-flask"></i> 設計測試專區（僅 hung / wen / 120404）</span>
+<span class="h-px flex-1 bg-teal-500/30"></span>
+</div>
+<div class="space-y-3 rounded-2xl border border-teal-500/30 bg-teal-500/5 p-3" id="designer-menu-group"></div>
+</div>`);
+const groupContainer = document.getElementById("designer-menu-group");
+designerItems.forEach(item => groupContainer.insertAdjacentHTML('beforeend', item.html));
+}
 
 document.getElementById("link-change-password").href = "change_password.html";
 document.getElementById("user-display-name").innerText = userObject.display_name;
