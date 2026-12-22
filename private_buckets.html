@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WMS 私人桶清單</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.12"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style type="text/tailwindcss">
+        @theme { --font-sans: 'Noto Sans TC', ui-sans-serif, system-ui, sans-serif; }
+    </style>
+    <script src="supabase-config.js"></script>
+    <script src="wms-version.js"></script>
+    <script type="module" src="auth-guard.js"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans antialiased min-h-screen p-4 md:p-8">
+    <script>
+        // 私人桶清單（2026-12-22）：僅 hung、wen、120404 可使用。
+        // 第一層 classic script 先擋；第二層 module 以 Auth profile 再驗；
+        // 第三層 Storage SELECT 政策（wms-tools / order-sources 僅 is_manager，
+        // 三人皆 admin 已涵蓋；本頁不放寬任何政策）。
+        (function () {
+            const ALLOW = ["hung", "wen", "120404"];
+            let username = "";
+            try {
+                const cached = JSON.parse(sessionStorage.getItem("currentUser") || "null");
+                username = cached ? String(cached.username || "").trim().toLowerCase() : "";
+            } catch (e) { username = ""; }
+            if (!ALLOW.includes(username)) {
+                try { sessionStorage.setItem("wms_flash", JSON.stringify({ message: "🚨 權限不足：私人桶清單僅開放指定帳號。", kind: "error" })); } catch (e) {}
+                window.location.replace("index.html");
+            }
+        })();
+    </script>
+    <div class="max-w-3xl mx-auto space-y-4 relative z-10">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-800/60 p-4 rounded-2xl border border-slate-700/50 gap-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-teal-500/20 text-teal-400 p-3 rounded-xl border border-teal-500/30">
+                    <i class="fa-solid fa-box-archive text-2xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-base font-black tracking-wider text-slate-100">私人桶清單</h1>
+                    <p class="text-xs text-slate-400">登入者：<span id="user-display" class="text-teal-400 font-mono font-bold">驗證中...</span>｜僅 hung、wen、120404 可見｜即時讀取</p>
+                </div>
+            </div>
+            <button onclick="window.location.replace('index.html')" class="text-xs bg-slate-700/50 hover:bg-slate-700 px-3 py-2 rounded-xl text-slate-300 hover:text-white font-medium transition-all cursor-pointer flex items-center">
+                <i class="fa-solid fa-arrow-left mr-1"></i> 回主選單
+            </button>
+        </div>
+
+        <div id="main" class="hidden space-y-4">
+            <div class="bg-slate-800 p-4 rounded-2xl border border-slate-700/60 shadow-xl space-y-3">
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <input id="search" type="search" placeholder="搜尋檔名、路徑、桶名…" class="flex-1 bg-slate-900/70 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-teal-400">
+                    <select id="filter" class="bg-slate-900/70 border border-slate-700 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-teal-400">
+                        <option value="all">全部桶</option>
+                        <option value="wms-tools">wms-tools</option>
+                        <option value="order-sources">order-sources</option>
+                    </select>
+                    <button id="btn-refresh" class="bg-teal-500 hover:bg-teal-400 text-slate-900 font-black px-4 py-2.5 rounded-xl cursor-pointer text-sm">重新整理</button>
+                </div>
+                <p id="counts" class="text-xs text-slate-400">載入中…</p>
+                <div class="h-2 rounded-full bg-slate-900 overflow-hidden"><div id="usage-bar" class="h-full bg-teal-400" style="width:0%"></div></div>
+                <p class="text-[11px] text-slate-500">用量以免費方案 1GB 為基準估算；下載連結 60 秒有效，點下載即時產生。</p>
+            </div>
+            <div id="list" class="space-y-4"></div>
+        </div>
+        <p class="text-center text-[11px] text-slate-600 font-mono">Private Buckets <span data-wms-version></span> | © 2026 WMS Control.</p>
+    </div>
+
+    <script type="module">
+        import { supabase, requireAuth, getProfile, showBanner, flashBanner, formatTaipeiDateTime } from "./auth-guard.js";
+        const ALLOW = ["hung", "wen", "120404"];
+        const BUCKETS = ["wms-tools", "order-sources"];
+        const $ = (id) => document.getElementById(id);
+        const esc = (s) => String(s ?? "").replace(/[&<>\"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '\"': "&quot;", "'": "&#39;" }[c]));
+        let files = [];
+
+        const fmtSize = (n) => {
+            n = Number(n || 0);
+            if (n >= 1024 ** 3) return (n / 1024 ** 3).toFixed(2) + " GB";
+            if (n >= 1024 ** 2) return (n / 1024 ** 2).toFixed(2) + " MB";
+            if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+            return n + " B";
+        };
+
+        // 遞迴列出桶內全部檔案（資料夾以 id === null 辨識），含分頁。
+        async function listBucket(bucket) {
+            const out = [];
+            const queue = [""];
+            while (queue.length) {
+                const prefix = queue.shift();
+                let offset = 0;
+                for (;;) {
+                    const { data, error } = await supabase.storage.from(bucket)
+                        .list(prefix, { limit: 1000, offset, sortBy: { column: "name", order: "asc" } });
+                    if (error) throw new Error(bucket + "：" + error.message);
+                    const rows = data || [];
+                    for (const r of rows) {
+                        if (r.name === ".emptyFolderPlaceholder") continue;
+                        const path = prefix ? prefix + "/" + r.name : r.name;
+                        if (r.id === null) queue.push(path);
+                        else out.push({
+                            bucket, path, name: r.name,
+                            size: Number(r.metadata?.size || 0),
+                            updated_at: r.updated_at || r.created_at || "",
+                        });
+                    }
+                    if (rows.length < 1000) break;
+                    offset += 1000;
+                }
+            }
+            return out;
+        }
+
+        async function downloadFile(bucket, path, name) {
+            const { data, error } = await supabase.storage.from(bucket)
+                .createSignedUrl(path, 60, { download: name || true });
+            if (error || !data?.signedUrl) { showBanner("下載連結產生失敗：" + (error?.message || ""), "error"); return; }
+            window.location.href = data.signedUrl;
+        }
+
+        function render() {
+            const kw = $("search").value.trim().toLowerCase();
+            const f = $("filter").value;
+            const shown = files.filter((x) =>
+                (f === "all" || x.bucket === f) &&
+                (!kw || (x.bucket + " " + x.path).toLowerCase().includes(kw)));
+            const totalBytes = files.reduce((s, x) => s + x.size, 0);
+            const pct = Math.min(100, totalBytes / (1024 ** 3) * 100);
+            $("counts").textContent =
+                `共 ${files.length} 檔｜總用量 ${fmtSize(totalBytes)}（免費 1GB 的 ${pct.toFixed(1)}%）｜目前顯示 ${shown.length} 檔｜` +
+                BUCKETS.map((b) => {
+                    const bf = files.filter((x) => x.bucket === b);
+                    return `${b} ${bf.length} 檔 ${fmtSize(bf.reduce((s, x) => s + x.size, 0))}`;
+                }).join("｜");
+            $("usage-bar").style.width = pct.toFixed(2) + "%";
+            $("list").innerHTML = BUCKETS.filter((b) => f === "all" || b === f).map((b) => {
+                const rows = shown.filter((x) => x.bucket === b)
+                    .sort((a, c) => a.path.localeCompare(c.path));
+                if (!rows.length) return "";
+                return `<div class="bg-slate-800 rounded-2xl border border-slate-700/60 p-4 space-y-2">
+                    <h2 class="text-sm font-black text-teal-300 font-mono">${esc(b)} <span class="text-slate-400 font-sans font-bold">（${rows.length} 檔）</span></h2>
+                    ${rows.map((x) => `<div class="flex items-center gap-3 bg-slate-900/60 rounded-xl border border-slate-800 px-3 py-2.5">
+                        <i class="fa-regular fa-file text-teal-400"></i>
+                        <div class="flex-1 min-w-0">
+                            <div class="text-sm font-bold truncate" title="${esc(x.path)}">${esc(x.name)}</div>
+                            <div class="text-[11px] text-slate-400 font-mono break-all">${esc(x.path)}｜${fmtSize(x.size)}${x.updated_at ? "｜" + esc(formatTaipeiDateTime(x.updated_at)) : ""}</div>
+                        </div>
+                        <button data-dl="${esc(x.bucket)}" data-path="${esc(x.path)}" data-name="${esc(x.name)}" class="text-xs bg-teal-500/20 hover:bg-teal-500/40 border border-teal-500/40 text-teal-200 px-3 py-1.5 rounded-lg cursor-pointer shrink-0">下載</button>
+                    </div>`).join("")}
+                </div>`;
+            }).join("") || '<p class="text-sm text-slate-400 text-center py-8">沒有符合的檔案</p>';
+            document.querySelectorAll("[data-dl]").forEach((btn) =>
+                btn.onclick = () => downloadFile(btn.dataset.dl, btn.dataset.path, btn.dataset.name));
+        }
+
+        async function load() {
+            $("counts").textContent = "即時讀取中…";
+            try {
+                const parts = await Promise.all(BUCKETS.map(listBucket));
+                files = parts.flat();
+                render();
+            } catch (e) {
+                showBanner("讀取私人桶失敗：" + e.message, "error");
+                $("counts").textContent = "讀取失敗";
+            }
+        }
+
+        $("search").addEventListener("input", render);
+        $("filter").addEventListener("change", render);
+        $("btn-refresh").onclick = load;
+
+        (async () => {
+            const session = await requireAuth();
+            if (!session) return;
+            const profile = await getProfile();
+            const username = profile ? String(profile.username || "").trim().toLowerCase() : "";
+            if (!ALLOW.includes(username)) {
+                flashBanner("🚨 權限不足：私人桶清單僅開放指定帳號。", "error");
+                window.location.replace("index.html");
+                return;
+            }
+            $("user-display").textContent = `${profile.display_name || ""}（${profile.username}）`;
+            $("main").classList.remove("hidden");
+            await load();
+        })();
+    </script>
+</body>
+</html>
