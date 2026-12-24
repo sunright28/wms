@@ -397,7 +397,7 @@
 
     <script type="module">
         import { supabase, getSession, getProfile, signOut, showBanner, showConfirm } from "./auth-guard.js";
-        import { convertItem, allocateLots, planPallets, parseFileName, buildWritePayload, buildReportData, formatExpiryDate, formatPrintDate, seriesName, sortItemsByCartonWeight, cartonWeight } from "./pallet-planning.js?v=20261221-fullmerge";
+        import { convertItem, allocateLots, planPallets, parseFileName, buildWritePayload, buildReportData, formatExpiryDate, formatPrintDate, seriesName, sortItemsByCartonWeight, cartonWeight } from "./pallet-planning.js?v=20261224-oilseries";
 
         const $ = (id) => document.getElementById(id);
         const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

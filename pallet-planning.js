@@ -179,6 +179,9 @@ export function seriesName(name) {
   const t = String(name || "").trim();
   if (/冬粉|粉絲|寬粉/.test(t)) return "冬粉類";
   if (t.includes("炊粉")) return "炊粉類";
+  // 油品系列：香油/麻油（含胡麻油、黑麻油）/沙拉油集中同棧板優先；
+  // 麻油辣腐乳非油品排除。須在「-」前綴判斷之前，南-香油才不會被歸南北坊。
+  if (/香油|麻油|沙拉油/.test(t) && !t.includes("腐乳")) return "油品類";
   const d = t.indexOf("-");
   if (d > 0 && d <= 4) {
     const prefix = t.slice(0, d);

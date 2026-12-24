@@ -5,7 +5,7 @@
 //  2) 預快取加入 CDN（Tailwind/xlsx/FontAwesome/Google字型CSS）：舊版只靠執行時快取，
 //     首次載入時 SW 尚未接管，CDN 沒進快取，離線開頁也會缺樣式/缺 xlsx。
 //  3) 導覽改快取優先+背景更新：斷網（尤其連著無外網的 Wi-Fi）不等 fetch 逾時，立即開頁。
-const CACHE = "wms-pallet-v4-20261224";
+const CACHE = "wms-pallet-v5-20261224";
 const PAGE = "./pallet_planning.html";
 const PRECACHE = [PAGE, "./pallet-planning.js", "./auth-guard.js",
   "./supabase-config.js", "./wms-version.js", "./pallet-manifest.webmanifest", "./pallet-icon.svg",
