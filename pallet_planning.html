@@ -8,7 +8,9 @@
     <link rel="manifest" href="pallet-manifest.webmanifest">
     <link rel="icon" href="pallet-icon.svg" type="image/svg+xml">
     <script>if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("./pallet-sw.js").catch(() => {}));</script>
-    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.12"></script>
+    <!-- 保底樣式：CDN 載入前先有深色底與文字，手機慢網路不白屏（2026-12-24） -->
+    <style>html,body{background:#0f172a;color:#f1f5f9;font-family:"Noto Sans TC",system-ui,sans-serif;margin:0}</style>
+    <script defer src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.12"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,7 +18,7 @@
     <style type="text/tailwindcss">
         @theme { --font-sans: 'Noto Sans TC', ui-sans-serif, system-ui, sans-serif; }
     </style>
-    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <style>
         #print-root { display: none; }
         #drop.compact { padding-top: .5rem; padding-bottom: .5rem; }
@@ -167,6 +169,17 @@
     <script type="module" src="auth-guard.js"></script>
 </head>
 <body class="bg-slate-900 text-slate-100 font-sans antialiased min-h-screen p-4 md:p-8">
+    <div id="boot-msg" style="padding:16px;font-weight:700">棧板排板載入中，請稍候…</div>
+    <script>
+        setTimeout(function () {
+            if (!window.__palletReady) {
+                var el = document.getElementById("boot-msg");
+                if (el) el.textContent = "載入較慢或網路不穩：請等候或重新整理；若一直停在此畫面，請確認網路後重開。";
+                var ud = document.getElementById("user-display");
+                if (ud && ud.textContent.indexOf("驗證中") >= 0) ud.textContent = "載入中（網路較慢）";
+            }
+        }, 10000);
+    </script>
     <script>
         let CURRENT_USER_NAME = "";
         try { CURRENT_USER_NAME = JSON.parse(sessionStorage.getItem("currentUser") || "{}").display_name || ""; } catch (e) {}
@@ -933,6 +946,8 @@
         }
 
         document.addEventListener("DOMContentLoaded", async () => {
+            window.__palletReady = true;
+            document.getElementById("boot-msg")?.remove();
             try { const session = navigator.onLine ? await getSession() : null; profile = session ? await getProfile() : null; } catch { profile = null; }
             await loadReleaseState();
             if (profile && !["admin", "supervisor"].includes(String(profile.role || "").trim().toLowerCase())) {

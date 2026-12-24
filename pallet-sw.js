@@ -1,5 +1,5 @@
 // 棧板排板 PWA 離線快取：本機頁面/JS 預快取，CDN 執行時快取，Supabase API 永不快取。
-const CACHE = "wms-pallet-v1-20261224";
+const CACHE = "wms-pallet-v2-20261224";
 const PRECACHE = ["./pallet_planning.html", "./pallet-planning.js", "./auth-guard.js",
   "./supabase-config.js", "./wms-version.js", "./pallet-manifest.webmanifest", "./pallet-icon.svg"];
 self.addEventListener("install", (e) => {
