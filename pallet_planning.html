@@ -4,6 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>WMS 棧板排板</title>
+    <meta name="theme-color" content="#0f172a">
+    <link rel="manifest" href="pallet-manifest.webmanifest">
+    <link rel="icon" href="pallet-icon.svg" type="image/svg+xml">
+    <script>if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("./pallet-sw.js").catch(() => {}));</script>
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.12"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -165,16 +169,7 @@
 <body class="bg-slate-900 text-slate-100 font-sans antialiased min-h-screen p-4 md:p-8">
     <script>
         let CURRENT_USER_NAME = "";
-        (function() {
-            const cachedData = sessionStorage.getItem("currentUser");
-            if (!cachedData) {
-                try { sessionStorage.setItem("wms_flash", JSON.stringify({ message: "請先從主系統登入驗證。", kind: "error" })); } catch (e) {}
-                window.location.href = "index.html";
-                return;
-            }
-            try { CURRENT_USER_NAME = JSON.parse(cachedData).display_name || ""; }
-            catch (e) { sessionStorage.removeItem("currentUser"); window.location.href = "index.html"; }
-        })();
+        try { CURRENT_USER_NAME = JSON.parse(sessionStorage.getItem("currentUser") || "{}").display_name || ""; } catch (e) {}
     </script>
     <div class="max-w-6xl mx-auto space-y-5 relative z-10">
         <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-800/60 p-4 rounded-2xl border border-slate-700/50 gap-4">
@@ -183,8 +178,8 @@
                     <i class="fa-solid fa-pallet text-2xl"></i>
                 </div>
                 <div>
-                    <h1 class="text-base font-black tracking-wider">棧板排板（線上版）</h1>
-                    <p class="text-xs text-slate-400">登入者：<span id="user-display" class="text-amber-400 font-mono font-bold">驗證中...</span></p>
+                    <h1 class="text-base font-black tracking-wider">棧板排板（線上＋離線合一）</h1>
+                    <p class="text-xs text-slate-400"><span id="net-badge" class="font-bold text-emerald-300">連網</span>｜登入者：<span id="user-display" class="text-amber-400 font-mono font-bold">驗證中...</span></p>
                 </div>
             </div>
             <button onclick="window.location.replace('index.html')" class="text-xs bg-slate-700/50 hover:bg-slate-700 px-3 py-2 rounded-xl text-slate-300 cursor-pointer">
@@ -194,6 +189,19 @@
 
         <div class="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-4 text-sm text-amber-200">
             <b>正式寫入：</b>先上傳訂單排板預覽，確認無誤後按「寫入資料庫」，訂單、棧板與品項會一次寫入並產生待撿貨棧板。同廠商同日期已有訂單時會警告，可取消或覆蓋（已開始撿貨的訂單不可覆蓋）。
+        </div>
+
+        <div class="bg-slate-800 p-4 rounded-2xl border border-sky-500/40 space-y-2 text-sm">
+            <div class="flex flex-wrap items-center gap-3">
+                <b class="text-sky-300">離線合一</b>
+                <span id="offline-state" class="text-slate-300">產品主檔：尚未快取</span>
+                <label class="bg-slate-700 hover:bg-slate-600 px-3 py-2 rounded-xl font-bold cursor-pointer">匯入產品主檔 Excel<input id="master-file" type="file" accept=".xls,.xlsx" class="hidden"></label>
+                <button id="btn-export-plan" class="bg-slate-700 hover:bg-slate-600 px-3 py-2 rounded-xl font-bold cursor-pointer">匯出排板結果</button>
+                <label class="bg-slate-700 hover:bg-slate-600 px-3 py-2 rounded-xl font-bold cursor-pointer">匯入排板結果<input id="plan-file" type="file" accept=".json" class="hidden"></label>
+                <button id="btn-clear-saved" class="bg-slate-700 hover:bg-slate-600 px-3 py-2 rounded-xl font-bold cursor-pointer">刪除已存結果</button>
+                <button id="btn-flush-queue" class="hidden bg-emerald-500 hover:bg-emerald-400 text-slate-900 px-3 py-2 rounded-xl font-black cursor-pointer">送出排隊上傳</button>
+            </div>
+            <p class="text-xs text-slate-400">免登入可離線排板、列印；登入後才寫入資料庫。排板結果自動存本機，重開還原不用重排；斷網寫入自動排隊，連網＋登入後送出（已排過仍會問覆蓋）。首次離線使用前，請先連網開啟本頁一次讓快取完成。</p>
         </div>
 
         <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700/60 shadow-xl space-y-4">
@@ -359,13 +367,63 @@
     <div id="print-root"></div>
 
     <script type="module">
-        import { supabase, requireRole, showBanner, showConfirm } from "./auth-guard.js";
+        import { supabase, getSession, getProfile, signOut, showBanner, showConfirm } from "./auth-guard.js";
         import { convertItem, allocateLots, planPallets, parseFileName, buildWritePayload, buildReportData, formatExpiryDate, formatPrintDate, seriesName, sortItemsByCartonWeight, cartonWeight } from "./pallet-planning.js?v=20261221-fullmerge";
 
         const $ = (id) => document.getElementById(id);
         const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
         const fmt = (n, d = 2) => Number(n || 0).toFixed(d);
         let profile = null, boxList = [], boxEditingId = null, selectedFile = null, selectedSha256 = null, lastPlan = null, lastLotRows = null, lastItemCount = 0, lastConverted = null, lastWarnings = [], lastMeta = null, autoPlanSnapshot = null, vizSelected = null;
+        let selectedFileB64 = null;
+        const LS_PRODUCTS = "wms_pallet_products_v1", LS_BOX = "wms_pallet_box_v1", LS_PLAN = "wms_pallet_saved_plan_v1", LS_QUEUE = "wms_pallet_upload_queue_v1", LS_RELEASE = "wms_pallet_release_v1";
+        const DEFAULT_BOX = [["爆米花",12],["布丁",10],["吉利丁",10],["茉綠凍",10],["豆豉",12],["鮮奶油濃湯粉100g",12],["孜然唐揚炸粉（炸雞粉）100g",12],["起司洋蔥唐揚炸粉（炸雞粉）100g",12]].map(([keyword, packs_per_box], i) => ({ id: -(i + 1), keyword, packs_per_box, is_active: true }));
+        const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
+        const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+        function bufToB64(buf) { const u = new Uint8Array(buf); let out = ""; for (let i = 0; i < u.length; i += 32768) out += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(out); }
+        function b64ToBuf(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
+        function productCache() { return lsGet(LS_PRODUCTS, { savedAt: null, source: "", items: {} }); }
+        function saveProductCache(items, source) { const c = productCache(); Object.assign(c.items, items); c.savedAt = new Date().toISOString(); c.source = source; lsSet(LS_PRODUCTS, c); renderOfflineState(); }
+        function queueLoad() { const q = lsGet(LS_QUEUE, []); return Array.isArray(q) ? q : []; }
+        function renderOfflineState() {
+            const c = productCache(), q = queueLoad();
+            const el = $("offline-state"); if (!el) return;
+            el.textContent = `產品主檔：${Object.keys(c.items).length} 項${c.savedAt ? `（${c.source}，${new Date(c.savedAt).toLocaleString("zh-TW", { hour12: false })}）` : "，尚未快取"}${q.length ? `｜排隊上傳 ${q.length} 筆` : ""}`;
+            $("btn-flush-queue")?.classList.toggle("hidden", !q.length);
+            const badge = $("net-badge");
+            if (badge) { badge.textContent = navigator.onLine ? "連網" : "離線"; badge.className = "font-bold " + (navigator.onLine ? "text-emerald-300" : "text-rose-300"); }
+        }
+        function reviveDates(v) {
+            if (Array.isArray(v)) return v.map(reviveDates);
+            if (v && typeof v === "object") { for (const k of Object.keys(v)) v[k] = (k === "expiry" && typeof v[k] === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v[k])) ? new Date(v[k]) : reviveDates(v[k]); }
+            return v;
+        }
+        function planSnapshotData() {
+            if (!lastPlan) return null;
+            return { version: 1, savedAt: new Date().toISOString(), vendor: $("vendor").value.trim(), shipDate: $("ship-date").value.trim(),
+                params: { std: $("p-std").value, loose: $("p-loose").value, warn: $("p-warn").value },
+                plan: lastPlan, autoPlanSnapshot, lotRows: lastLotRows, converted: lastConverted, warnings: lastWarnings, meta: lastMeta, itemCount: lastItemCount,
+                source: selectedFile ? { name: selectedFile.name, size: selectedFile.size, type: selectedFile.type, sha256: selectedSha256, base64: selectedFileB64 } : null };
+        }
+        function savePlanState() { const d = planSnapshotData(); if (d && !lsSet(LS_PLAN, d)) showBanner("排板結果存本機失敗（空間不足），請用「匯出排板結果」保存", "warn"); }
+        function applySavedPlan(d) {
+            if (!d || d.version !== 1 || !d.plan) throw new Error("排板結果檔格式不符");
+            reviveDates(d);
+            lastPlan = d.plan; autoPlanSnapshot = d.autoPlanSnapshot || structuredClone(d.plan); lastLotRows = d.lotRows; lastConverted = d.converted;
+            lastWarnings = d.warnings || []; lastMeta = d.meta; lastItemCount = d.itemCount || 0; vizSelected = null;
+            $("vendor").value = d.vendor || ""; $("ship-date").value = d.shipDate || "";
+            if (d.params) { $("p-std").value = d.params.std ?? 55; $("p-loose").value = d.params.loose ?? 5; $("p-warn").value = d.params.warn ?? 30; }
+            if (d.source?.base64) {
+                selectedFile = new File([b64ToBuf(d.source.base64)], d.source.name, { type: d.source.type || "application/vnd.ms-excel" });
+                selectedFileB64 = d.source.base64; selectedSha256 = d.source.sha256 || null;
+                $("drop").classList.add("compact");
+                $("selected").textContent = `${d.source.name}（${(d.source.size / 1024).toFixed(1)} KB）已還原`;
+                $("btn-plan").disabled = false;
+            }
+            render(lastPlan, lastLotRows, lastWarnings, lastMeta);
+            $("print-controls").classList.remove("hidden");
+            $("btn-write").classList.remove("hidden"); $("btn-write").disabled = false;
+            $("status").textContent = `已還原排板結果：${lastPlan.pallets.length} 板，不用重排，可直接列印／連網登入後寫入`;
+        }
 
         function findCol(headers, keys) {
             const norm = headers.map((h) => String(h ?? "").replace(/\s/g, "").toLowerCase());
@@ -428,21 +486,68 @@
 
         async function loadProducts(codes) {
             const map = new Map();
-            for (let i = 0; i < codes.length; i += 200) {
-                const { data, error } = await supabase.from("products")
-                    .select("item_no,item_name,pack_qty,pallets_box_qty,cubic_per_box,gross_weight")
-                    .in("item_no", codes.slice(i, i + 200));
-                if (error) throw error;
-                for (const p of data || []) map.set(String(p.item_no).trim(), p);
+            if (profile && navigator.onLine) {
+                try {
+                    const fetched = {};
+                    for (let i = 0; i < codes.length; i += 200) {
+                        const { data, error } = await supabase.from("products")
+                            .select("item_no,item_name,pack_qty,pallets_box_qty,cubic_per_box,gross_weight")
+                            .in("item_no", codes.slice(i, i + 200));
+                        if (error) throw error;
+                        for (const p of data || []) { map.set(String(p.item_no).trim(), p); fetched[String(p.item_no).trim()] = p; }
+                    }
+                    if (Object.keys(fetched).length) saveProductCache(fetched, "線上主檔");
+                    return map;
+                } catch (e) { /* 連網失敗改用本機快取 */ }
             }
+            const cache = productCache();
+            for (const code of codes) if (cache.items[code]) map.set(code, cache.items[code]);
+            if (!map.size) throw new Error("離線且本機無產品主檔：請先連網登入開啟本頁快取主檔，或匯入產品主檔 Excel");
             return map;
+        }
+        async function prefetchAllProducts() {
+            if (!profile || !navigator.onLine) return;
+            try {
+                const items = {};
+                for (let from = 0; ; from += 1000) {
+                    const { data, error } = await supabase.from("products")
+                        .select("item_no,item_name,pack_qty,pallets_box_qty,cubic_per_box,gross_weight")
+                        .order("item_no").range(from, from + 999);
+                    if (error) throw error;
+                    for (const p of data || []) items[String(p.item_no).trim()] = p;
+                    if (!data || data.length < 1000) break;
+                }
+                if (Object.keys(items).length) saveProductCache(items, "線上主檔");
+            } catch (e) { /* 快取失敗不阻擋排板 */ }
+        }
+        function parseMasterWorkbook(wb) {
+            for (const name of wb.SheetNames) {
+                const rows = sheetRows(wb.Sheets[name]); const h = rows[0] || [];
+                const cCode = findCol(h, ["品號", "物料代碼", "產品編號", "商品代碼"]);
+                if (cCode < 0) continue;
+                const cName = findCol(h, ["品名", "產品名稱"]), cPack = findCol(h, ["入數", "每箱包數", "包裝數量"]);
+                const cPallet = findCol(h, ["每板箱數", "棧板箱數"]), cCubic = findCol(h, ["才積", "材積"]), cWeight = findCol(h, ["毛重", "重量"]);
+                const items = {};
+                for (let r = 1; r < rows.length; r++) {
+                    const code = String(rows[r][cCode] ?? "").trim(); if (!code) continue;
+                    items[code] = { item_no: code, item_name: cName >= 0 ? String(rows[r][cName] ?? "") : "",
+                        pack_qty: cPack >= 0 ? Number(rows[r][cPack]) || null : null,
+                        pallets_box_qty: cPallet >= 0 ? Number(rows[r][cPallet]) || null : null,
+                        cubic_per_box: cCubic >= 0 ? Number(rows[r][cCubic]) || null : null,
+                        gross_weight: cWeight >= 0 ? Number(rows[r][cWeight]) || null : null };
+                }
+                if (Object.keys(items).length) return items;
+            }
+            throw new Error("主檔找不到品號欄位");
         }
         let releaseOpen = false;
         const isDesigner = () => ["hung", "wen", "120404"].includes(String(profile?.username || "").trim().toLowerCase());
-        const canMaintainBox = () => isDesigner() || releaseOpen;
+        const canMaintainBox = () => !profile || isDesigner() || releaseOpen;
         async function loadReleaseState() {
+            if (!profile || !navigator.onLine) { releaseOpen = lsGet(LS_RELEASE, false) === true; return releaseOpen; }
             const { data, error } = await supabase.from("app_settings").select("value").eq("key", "pallet_planning_released").maybeSingle();
             releaseOpen = !error && data?.value === true;
+            if (!error) lsSet(LS_RELEASE, releaseOpen);
             return releaseOpen;
         }
         function renderReleaseSwitch() {
@@ -488,20 +593,28 @@
                     const packs = Number(document.querySelector(`[data-box-edit-packs="${id}"]`)?.value) || 0;
                     if (!keyword || !Number.isInteger(packs) || packs <= 0) { showBanner("請填關鍵字與正整數每盒包數", "error"); return; }
                     btn.disabled = true;
-                    const { error } = await supabase.from("pallet_box_products")
-                        .update({ keyword, packs_per_box: packs, is_active: true, updated_at: new Date().toISOString() })
-                        .eq("id", id);
-                    if (error) { btn.disabled = false; showBanner("儲存失敗：" + error.message, "error"); return; }
-                    boxEditingId = null;
-                    await loadBoxList();
+                    if (profile && navigator.onLine && id > 0) {
+                        const { error } = await supabase.from("pallet_box_products")
+                            .update({ keyword, packs_per_box: packs, is_active: true, updated_at: new Date().toISOString() })
+                            .eq("id", id);
+                        if (error) { btn.disabled = false; showBanner("儲存失敗：" + error.message, "error"); return; }
+                        boxEditingId = null; await loadBoxList(); return;
+                    }
+                    const item = boxList.find((b) => b.id === id);
+                    if (item) { item.keyword = keyword; item.packs_per_box = packs; }
+                    lsSet(LS_BOX, boxList); boxEditingId = null; renderBoxList();
+                    showBanner("已存本機盒裝設定（未連網同步）", "success");
                 };
             });
         }
         async function loadBoxList() {
-            const { data, error } = await supabase.from("pallet_box_products")
-                .select("id,keyword,packs_per_box,is_active").order("id");
-            if (error) { $("box-list-left").innerHTML = `<tr class="h-14"><td colspan="3" class="px-4 text-rose-300">盒裝設定載入失敗：${esc(error.message)}</td></tr>`; $("box-list-right").innerHTML = ""; return; }
-            boxList = data || [];
+            if (profile && navigator.onLine) {
+                const { data, error } = await supabase.from("pallet_box_products")
+                    .select("id,keyword,packs_per_box,is_active").order("id");
+                if (!error && data?.length) { boxList = data; lsSet(LS_BOX, boxList); renderBoxList(); return; }
+            }
+            const cached = lsGet(LS_BOX, null);
+            boxList = (Array.isArray(cached) && cached.length) ? cached : structuredClone(DEFAULT_BOX);
             renderBoxList();
         }
 
@@ -604,6 +717,7 @@
             vizSelected = null;
             recalcPlan(lastPlan);
             render(lastPlan, lastLotRows, lastWarnings, lastMeta);
+            savePlanState();
             $("status").textContent = `已調整：${moved.name} 移到棧板 ${to.no}，共 ${lastPlan.pallets.length} 板，確認後可寫入資料庫`;
         }
         function renderVisual(plan) {
@@ -727,6 +841,7 @@
                 return;
             }
             const orderNo = `${vendor}_${mmdd}`;
+            if (!profile || !navigator.onLine) { setPrecheck("unknown", `？ ${!navigator.onLine ? "離線" : "未登入"}，無法確認訂單 ${esc(orderNo)} 是否已排過；可離線排板，寫入時仍會檢查。`); return; }
             setPrecheck("checking", `查詢資料庫中：訂單 ${esc(orderNo)} 是否已排過...`);
             try {
                 const { data: order, error } = await supabase.from("orders")
@@ -809,6 +924,7 @@
                 $("btn-write").classList.remove("hidden");
                 $("btn-write").disabled = false;
                 $("write-result").classList.add("hidden");
+                savePlanState();
                 $("status").textContent = `總計 ${plan.pallets.length} 板，每板內容如下方，確認後可寫入資料庫`;
             } catch (e) {
                 $("status").textContent = "";
@@ -817,18 +933,22 @@
         }
 
         document.addEventListener("DOMContentLoaded", async () => {
-            profile = await requireRole(["admin", "supervisor"]);
-            if (!profile) return;
-            // 釋出開關（2026-12-21）：關=僅 hung/wen/120404；開=admin/supervisor 皆可。
+            try { const session = navigator.onLine ? await getSession() : null; profile = session ? await getProfile() : null; } catch { profile = null; }
             await loadReleaseState();
-            if (!isDesigner() && !releaseOpen) {
+            if (profile && !["admin", "supervisor"].includes(String(profile.role || "").trim().toLowerCase())) {
+                showBanner("登入角色無寫入權限，僅可離線排板列印", "warn"); profile = null;
+            } else if (profile && !isDesigner() && !releaseOpen) {
                 try { sessionStorage.setItem("wms_flash", JSON.stringify({ message: "棧板排板尚未釋出：目前僅開放 hung、wen、120404。", kind: "error" })); } catch (e) {}
-                window.location.href = "index.html";
-                return;
+                window.location.href = "index.html"; return;
             }
-            $("user-display").innerText = `${profile.display_name || CURRENT_USER_NAME} (${profile.role})`;
+            $("user-display").innerText = profile ? `${profile.display_name || CURRENT_USER_NAME} (${profile.role})` : "未登入（離線排板）";
+            if (profile) { // 閒置60分鐘登出（同原守門規則）
+                let idle; const reset = () => { clearTimeout(idle); idle = setTimeout(async () => { await signOut(); location.href = "index.html"; }, 3600000); };
+                ["mousemove","keydown","touchstart","scroll"].forEach((e) => addEventListener(e, reset, { passive: true })); reset();
+            }
             renderReleaseSwitch();
             $("release-toggle").addEventListener("click", async () => {
+                if (!profile || !navigator.onLine) { showBanner("切換釋出需連網登入", "error"); return; }
                 const next = !releaseOpen;
                 $("release-toggle").disabled = true;
                 const { error } = await supabase.from("app_settings")
@@ -836,7 +956,7 @@
                     .eq("key", "pallet_planning_released");
                 $("release-toggle").disabled = false;
                 if (error) { showBanner("切換失敗：" + error.message, "error"); return; }
-                releaseOpen = next;
+                releaseOpen = next; lsSet(LS_RELEASE, next);
                 renderReleaseSwitch();
                 if (canMaintainBox()) $("box-admin").classList.remove("hidden");
                 renderBoxList();
@@ -848,7 +968,8 @@
             const input = $("order-file"), drop = $("drop");
             const pick = (file) => {
                 if (!file) return;
-                selectedFile = file;
+                selectedFile = file; selectedFileB64 = null;
+                file.arrayBuffer().then((b) => { if (selectedFile === file) selectedFileB64 = bufToB64(b); }).catch(() => {});
                 drop.classList.add("compact");
                 selectedSha256 = null;
                 $("selected").textContent = `${file.name}（${(file.size / 1024).toFixed(1)} KB）指紋計算中...`;
@@ -1202,26 +1323,58 @@
             const digest = await crypto.subtle.digest("SHA-256", buf);
             return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
         }
-        async function uploadSourceFile(vendor, mmdd, year) {
-            if (!selectedFile) throw new Error("尚未選擇訂單檔案");
-            if (!selectedSha256) selectedSha256 = await sha256Hex(selectedFile);
-            const ext = (selectedFile.name.match(/\.[^.]+$/) || [".xls"])[0].toLowerCase();
-            const path = `${year}/${asciiSafe(`${vendor}_${mmdd}`)}/${selectedSha256.slice(0, 16)}-${asciiSafe(selectedFile.name.replace(/\.[^.]+$/, ""))}${ext}`;
+        async function uploadSourceFile(vendor, mmdd, year, fileArg, shaArg) {
+            const file = fileArg || selectedFile;
+            if (!file) throw new Error("尚未選擇訂單檔案");
+            const sha = shaArg || selectedSha256 || await sha256Hex(file);
+            if (!fileArg) selectedSha256 = sha;
+            const ext = (file.name.match(/\.[^.]+$/) || [".xls"])[0].toLowerCase();
+            const path = `${year}/${asciiSafe(`${vendor}_${mmdd}`)}/${sha.slice(0, 16)}-${asciiSafe(file.name.replace(/\.[^.]+$/, ""))}${ext}`;
             const contentType = ext === ".xlsx"
                 ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 : "application/vnd.ms-excel";
             const { error } = await supabase.storage.from("order-sources")
-                .upload(path, selectedFile, { contentType, upsert: false });
+                .upload(path, file, { contentType, upsert: false });
             if (error && !/already exists|duplicate/i.test(error.message || "")) {
                 throw new Error("原始檔上傳失敗，未寫入：" + error.message);
             }
-            return { path, name: selectedFile.name, sha256: selectedSha256, size: selectedFile.size };
+            return { path, name: file.name, sha256: sha, size: file.size };
         }
         async function downloadSourceFile(path, name) {
             const { data, error } = await supabase.storage.from("order-sources")
                 .createSignedUrl(path, 60, { download: name || true });
             if (error) { showBanner("原始檔下載失敗：" + error.message, "error"); return; }
             window.open(data.signedUrl, "_blank");
+        }
+
+        let flushing = false;
+        async function flushQueue(manual = false) {
+            const q = queueLoad();
+            renderOfflineState();
+            if (!q.length || flushing) return;
+            if (!profile || !navigator.onLine) { if (manual) showBanner(!navigator.onLine ? "目前離線，連網後再送" : "請先從主選單登入再送出排隊上傳", "warn"); return; }
+            flushing = true;
+            try {
+                while (queueLoad().length) {
+                    const entry = queueLoad()[0];
+                    const file = entry.source?.base64 ? new File([b64ToBuf(entry.source.base64)], entry.source.name, { type: entry.source.type || "application/vnd.ms-excel" }) : null;
+                    const src = await uploadSourceFile(entry.vendor, entry.mmdd, entry.year, file, entry.source?.sha256);
+                    const payload = { ...entry.payload, source_file_path: src.path, source_file_name: src.name, source_file_sha256: src.sha256, source_file_size: src.size };
+                    let { data, error } = await supabase.rpc("write_pallet_plan", { p_payload: payload, p_overwrite: false });
+                    if (error) throw error;
+                    if (data?.status === "exists") {
+                        const overwrite = await showConfirm({ title: "排隊訂單已存在", message: `同廠商同日期已有訂單 ${data.order_no}（${data.total_pallets} 板）。覆蓋會刪除舊棧板與品項；已開始撿貨不可覆蓋。`, confirmText: "覆蓋舊訂單", cancelText: "保留排隊", danger: true });
+                        if (!overwrite) { showBanner("排隊上傳保留，未覆蓋舊訂單", "warn"); break; }
+                        ({ data, error } = await supabase.rpc("write_pallet_plan", { p_payload: payload, p_overwrite: true }));
+                        if (error) throw error;
+                    }
+                    lsSet(LS_QUEUE, queueLoad().filter((x) => x.id !== entry.id));
+                    showBanner(`排隊上傳完成：${data.order_no}（${data.pallets} 板）`, "success");
+                }
+            } catch (e) {
+                const raw = String(e.message || e);
+                showBanner("排隊上傳未完成（保留佇列）：" + (/already_picking/.test(raw) ? "此訂單已開始撿貨，不可覆蓋" : raw), "error");
+            } finally { flushing = false; renderOfflineState(); }
         }
 
         async function writePlan() {
@@ -1247,6 +1400,18 @@
                 confirmText: "確認寫入", cancelText: "取消", danger: false,
             });
             if (!ok) return;
+            if (!profile || !navigator.onLine) {
+                if (!selectedFileB64 && selectedFile) selectedFileB64 = bufToB64(await selectedFile.arrayBuffer());
+                if (!selectedSha256 && selectedFile) selectedSha256 = await sha256Hex(selectedFile);
+                const q = queueLoad();
+                q.push({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 8), createdAt: new Date().toISOString(), vendor, mmdd, year, payload,
+                    source: { name: selectedFile?.name || "", size: selectedFile?.size || 0, type: selectedFile?.type || "", sha256: selectedSha256, base64: selectedFileB64 } });
+                if (!lsSet(LS_QUEUE, q)) { showBanner("排隊儲存失敗（空間不足），請匯出排板結果保存", "error"); return; }
+                renderOfflineState();
+                $("status").textContent = `已排隊上傳（${!navigator.onLine ? "離線" : "未登入"}）：連網並登入後自動送出，共 ${q.length} 筆`;
+                showBanner("已排隊，連網登入後送出", "success");
+                return;
+            }
             $("btn-write").disabled = true;
             $("status").textContent = "上傳原始檔中...";
             try {
@@ -1281,6 +1446,17 @@
                 showBanner(`寫入完成：${data.order_no}（${data.pallets} 板）`, "success");
                 checkExistingOrder();
             } catch (e) {
+                if (!navigator.onLine || /failed to fetch|network|load failed/i.test(String(e.message || e))) {
+                    if (!selectedFileB64 && selectedFile) try { selectedFileB64 = bufToB64(await selectedFile.arrayBuffer()); } catch {}
+                    const q = queueLoad();
+                    q.push({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 8), createdAt: new Date().toISOString(), vendor, mmdd, year, payload,
+                        source: { name: selectedFile?.name || "", size: selectedFile?.size || 0, type: selectedFile?.type || "", sha256: selectedSha256, base64: selectedFileB64 } });
+                    lsSet(LS_QUEUE, q); renderOfflineState();
+                    showBanner("連線失敗，已排隊上傳，恢復連網後送出", "warn");
+                    $("status").textContent = `已排隊上傳，共 ${q.length} 筆`;
+                    $("btn-write").disabled = false;
+                    return;
+                }
                 const raw = String(e.message || e);
                 let msg = raw;
                 if (/not_manager/.test(raw)) msg = "權限不足：只有 admin/supervisor 可寫入";
@@ -1304,6 +1480,7 @@
                 lastPlan = structuredClone(autoPlanSnapshot);
                 vizSelected = null;
                 render(lastPlan, lastLotRows, lastWarnings, lastMeta);
+                savePlanState();
                 $("status").textContent = `已重置為自動排板：${lastPlan.pallets.length} 板`;
             });
             const printSelects = [...document.querySelectorAll("[data-print-select]")];
@@ -1315,15 +1492,59 @@
             $("btn-print").addEventListener("click", () => {
                 printReport(printSelects.filter((cb) => cb.checked).map((cb) => cb.dataset.printSelect));
             });
+            $("master-file").addEventListener("change", async (e) => {
+                const f = e.target.files?.[0]; if (!f) return;
+                try {
+                    const wb = XLSX.read(await f.arrayBuffer(), { type: "array", cellDates: true });
+                    const items = parseMasterWorkbook(wb);
+                    saveProductCache(items, "匯入主檔");
+                    showBanner(`產品主檔已匯入本機：${Object.keys(items).length} 項`, "success");
+                } catch (err) { showBanner("主檔匯入失敗：" + (err.message || err), "error"); }
+                e.target.value = "";
+            });
+            $("btn-export-plan").addEventListener("click", () => {
+                const d = planSnapshotData();
+                if (!d) { showBanner("尚無排板結果可匯出", "warn"); return; }
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(new Blob([JSON.stringify(d)], { type: "application/json" }));
+                a.download = `${d.vendor || "未填廠商"}_${d.shipDate || "未填日期"}_排板結果.json`; a.click();
+                setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+            });
+            $("plan-file").addEventListener("change", async (e) => {
+                const f = e.target.files?.[0]; if (!f) return;
+                try { const d = JSON.parse(await f.text()); applySavedPlan(d); savePlanState(); showBanner("排板結果已匯入還原", "success"); }
+                catch (err) { showBanner("匯入失敗：" + (err.message || err), "error"); }
+                e.target.value = "";
+            });
+            $("btn-clear-saved").addEventListener("click", () => { localStorage.removeItem(LS_PLAN); showBanner("已刪除本機已存排板結果", "success"); });
+            $("btn-flush-queue").addEventListener("click", () => flushQueue(true));
+            addEventListener("online", () => { renderOfflineState(); flushQueue(); checkExistingOrder(); });
+            addEventListener("offline", renderOfflineState);
+            $("vendor").addEventListener("input", () => { if (lastPlan) savePlanState(); });
+            $("ship-date").addEventListener("input", () => { if (lastPlan) savePlanState(); });
+            renderOfflineState();
+            prefetchAllProducts();
+            const saved = lsGet(LS_PLAN, null);
+            if (saved) { try { applySavedPlan(saved); } catch { localStorage.removeItem(LS_PLAN); } }
+            flushQueue();
             $("box-add").addEventListener("click", async () => {
                 const keyword = $("box-keyword").value.trim();
                 const packs = Number($("box-packs").value) || 0;
                 if (!keyword || !Number.isInteger(packs) || packs <= 0) { showBanner("請填關鍵字與正整數每盒包數", "error"); return; }
-                const { error } = await supabase.from("pallet_box_products")
-                    .upsert({ keyword, packs_per_box: packs, is_active: true, updated_at: new Date().toISOString() }, { onConflict: "keyword" });
-                if (error) { showBanner("儲存失敗：" + error.message, "error"); return; }
+                if (profile && navigator.onLine) {
+                    const { error } = await supabase.from("pallet_box_products")
+                        .upsert({ keyword, packs_per_box: packs, is_active: true, updated_at: new Date().toISOString() }, { onConflict: "keyword" });
+                    if (error) { showBanner("儲存失敗：" + error.message, "error"); return; }
+                    $("box-keyword").value = ""; $("box-packs").value = "";
+                    await loadBoxList(); return;
+                }
+                const found = boxList.find((b) => b.keyword === keyword);
+                if (found) found.packs_per_box = packs;
+                else boxList.push({ id: -Date.now(), keyword, packs_per_box: packs, is_active: true });
+                lsSet(LS_BOX, boxList);
                 $("box-keyword").value = ""; $("box-packs").value = "";
-                await loadBoxList();
+                renderBoxList();
+                showBanner("已存本機盒裝設定（未連網同步）", "success");
             });
         });
     </script>
