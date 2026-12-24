@@ -7,7 +7,23 @@
     <meta name="theme-color" content="#0f172a">
     <link rel="manifest" href="pallet-manifest.webmanifest">
     <link rel="icon" href="pallet-icon.svg" type="image/svg+xml">
-    <script>if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("./pallet-sw.js").catch(() => {}));</script>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="棧板排板">
+    <script>
+    // 立即註冊（不等 window load，手機慢網路/提早關頁也不漏）；updateViaCache:"none"
+    // 讓 SW 更新檢查繞過 GitHub Pages 的 HTTP 快取（max-age=600），新版立即生效。
+    // 狀態顯示在標題列「離線快取」徽章：就緒=可斷網開頁，失敗會明示原因不再靜默。
+    (function () {
+      function badge(t, ok) { var el = document.getElementById("sw-badge"); if (el) { el.textContent = t; el.style.color = ok ? "#6ee7b7" : "#fca5a5"; } }
+      if (!("serviceWorker" in navigator)) { window.__swState = "unsupported"; return; }
+      navigator.serviceWorker.register("./pallet-sw.js", { scope: "./", updateViaCache: "none" })
+        .then(function (reg) { reg.update().catch(function () {}); return navigator.serviceWorker.ready; })
+        .then(function () { return caches.match("./pallet_planning.html"); })
+        .then(function (hit) { badge(hit ? "離線快取已就緒" : "離線快取準備中", !!hit); })
+        .catch(function (e) { badge("離線快取失敗", false); });
+    })();
+    </script>
     <!-- 保底樣式：CDN 載入前先有深色底與文字，手機慢網路不白屏（2026-12-24） -->
     <style>html,body{background:#0f172a;color:#f1f5f9;font-family:"Noto Sans TC",system-ui,sans-serif;margin:0}</style>
     <script defer src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.12"></script>
@@ -192,7 +208,7 @@
                 </div>
                 <div>
                     <h1 class="text-base font-black tracking-wider">棧板排板（線上＋離線合一）</h1>
-                    <p class="text-xs text-slate-400"><span id="net-badge" class="font-bold text-emerald-300">連網</span>｜登入者：<span id="user-display" class="text-amber-400 font-mono font-bold">驗證中...</span></p>
+                    <p class="text-xs text-slate-400"><span id="net-badge" class="font-bold text-emerald-300">連網</span>｜<span id="sw-badge" class="font-bold" style="color:#fca5a5">離線快取檢查中</span>｜登入者：<span id="user-display" class="text-amber-400 font-mono font-bold">驗證中...</span></p>
                 </div>
             </div>
             <button onclick="window.location.replace('index.html')" class="text-xs bg-slate-700/50 hover:bg-slate-700 px-3 py-2 rounded-xl text-slate-300 cursor-pointer">
